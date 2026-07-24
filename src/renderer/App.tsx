@@ -1,0 +1,445 @@
+import React, { useState, useEffect } from 'react';
+import { ActivityBar, ActivityView } from './components/layout/ActivityBar';
+import { Sidebar } from './components/layout/Sidebar';
+import { TabbedWorkbench, TabItem } from './components/layout/TabbedWorkbench';
+import { StatusBar } from './components/layout/StatusBar';
+import { CommandPalette } from './components/command/CommandPalette';
+import { HardwareManagerView } from './components/hardware/HardwareManagerView';
+import { LicenseView } from './components/licensing/LicenseView';
+import { SyncStatusView } from './components/sync/SyncStatusView';
+import { OrdersHistoryView } from './components/orders/OrdersHistoryView';
+import { TablesFloorMapView } from './components/tables/TablesFloorMapView';
+import { ThemeSettingsView, AppTheme, THEME_VARIABLES } from './components/theme/ThemeSettingsView';
+import { AuthLockScreen } from './components/auth/AuthLockScreen';
+import { MenuItem, TableArea, Order, PrinterConfig, LicenseStatus, SyncStatus, OrderItem } from './types/electron';
+
+export function App() {
+  // Desktop Authentication Lock State
+  const [authUser, setAuthUser] = useState<{ email: string; name: string; role: string; restaurantName: string } | null>(() => {
+    try {
+      const saved = localStorage.getItem('desktop_auth_user');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const handleAuthenticate = (user: { email: string; name: string; role: string; restaurantName: string }) => {
+    setAuthUser(user);
+    localStorage.setItem('desktop_auth_user', JSON.stringify(user));
+  };
+
+  const handleLogout = async () => {
+    setAuthUser(null);
+    localStorage.removeItem('desktop_auth_user');
+    try {
+      await fetch('http://localhost:3000/api/auth/desktop-token-exchange', { method: 'DELETE' });
+    } catch (err) {
+      console.warn('Desktop session clear warning:', err);
+    }
+  };
+
+  const [activeView, setActiveView] = useState<ActivityView>('tables');
+  const [currentTheme, setCurrentTheme] = useState<AppTheme>('vscode-high-contrast');
+  const [selectedCategory, setSelectedCategory] = useState<string>('All');
+  const [selectedTable, setSelectedTable] = useState<string>('T-01');
+  const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState<boolean>(false);
+
+  // Dynamically Apply Theme CSS Variables to documentElement
+  useEffect(() => {
+    const vars = THEME_VARIABLES[currentTheme];
+    if (vars) {
+      Object.entries(vars).forEach(([key, val]) => {
+        document.documentElement.style.setProperty(key, val);
+      });
+    }
+  }, [currentTheme]);
+
+  // Workbench Tabs state
+  const [tabs, setTabs] = useState<TabItem[]>([
+    { id: 'tab-1', title: 'Billing Tab #1 (T-01)', selectedTable: 'T-01' },
+    { id: 'tab-2', title: 'Billing Tab #2 (Takeaway)', selectedTable: 'Takeaway' },
+  ]);
+  const [activeTabId, setActiveTabId] = useState<string>('tab-1');
+
+  // Data states
+  const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
+  const [tables, setTables] = useState<TableArea[]>([]);
+  const [orders, setOrders] = useState<Order[]>([]);
+
+  // System states
+  const [printerConfig, setPrinterConfig] = useState<PrinterConfig>({
+    connectionType: 'wifi',
+    wifiIp: '192.168.1.200',
+    wifiPort: 9100,
+    printerName: 'Epson TM-T82 Thermal Printer',
+    paperWidth: '80mm',
+    autoCut: true,
+    openCashDrawer: true,
+  });
+
+  const [licenseStatus, setLicenseStatus] = useState<LicenseStatus>({
+    isActivated: true,
+    licenseKey: 'HBS-PRO-2026-987A-BC34-8899',
+    licenseType: 'ENTERPRISE_PRO',
+    machineId: 'MAC-89FE-2026',
+    expiresAt: '2027-12-31T23:59:59.000Z',
+    daysRemaining: 528,
+    tenantName: 'Royal Palace Grand Hotel & Restaurant',
+    offlineGracePeriodDays: 30,
+    statusText: 'Active & Verified (Offline Signature Valid)',
+  });
+
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>({
+    isOnline: true,
+    pendingQueueCount: 1,
+    lastSyncedAt: new Date().toISOString(),
+    mongoDbConnectionStatus: 'connected',
+    serverUrl: 'http://localhost:3000/api/sync/desktop',
+  });
+
+  // Load Data on Startup & Sync Tables from Cloud API with Offline Persistence
+  useEffect(() => {
+    async function loadInitialData() {
+      let loadedTables: TableArea[] = [];
+
+      // 1. Load offline cached tables immediately from localStorage
+      try {
+        const cachedTables = localStorage.getItem('desktop_tables');
+        if (cachedTables) {
+          loadedTables = JSON.parse(cachedTables);
+          if (loadedTables.length > 0) setTables(loadedTables);
+        }
+      } catch (e) {
+        console.warn('Failed to parse cached offline tables:', e);
+      }
+
+      // 2. Fetch system configurations from Electron SQLite IPC
+      if (window.electronAPI) {
+        try {
+          const items = await window.electronAPI.getMenuItems();
+          const tbls = await window.electronAPI.getTables();
+          const ords = await window.electronAPI.getOrders();
+          const pConfig = await window.electronAPI.getPrinterConfig();
+          const lStatus = await window.electronAPI.getLicenseStatus();
+          const sStatus = await window.electronAPI.getSyncStatus();
+
+          setMenuItems(items);
+          if (tbls && tbls.length > 0) {
+            loadedTables = tbls;
+            setTables(tbls);
+          }
+          setOrders(ords);
+          setPrinterConfig(pConfig);
+          setLicenseStatus(lStatus);
+          setSyncStatus(sStatus);
+        } catch (e) {
+          console.error('Error fetching initial data from electronAPI:', e);
+        }
+      }
+
+      // 3. Fetch real-time Cloud Tables from Next.js API & Cache into SQLite Database
+      try {
+        const res = await fetch('http://localhost:3000/api/sync/desktop', { cache: 'no-store' });
+        if (res.ok) {
+          const cloudData = await res.json();
+          console.log(cloudData.tables);
+
+          if (cloudData && Array.isArray(cloudData.tables) && cloudData.tables.length > 0) {
+            setTables(cloudData.tables);
+            localStorage.setItem('desktop_tables', JSON.stringify(cloudData.tables));
+            if (window.electronAPI?.saveTables) {
+              await window.electronAPI.saveTables(cloudData.tables);
+            }
+          }
+          if (cloudData && Array.isArray(cloudData.menuItems) && cloudData.menuItems.length > 0) {
+            setMenuItems(cloudData.menuItems);
+            if (window.electronAPI?.saveMenuItems) {
+              await window.electronAPI.saveMenuItems(cloudData.menuItems);
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('Next.js Cloud Tables API unreached. Operating in full Offline SQLite Mode.');
+      }
+
+      // 4. Default tables fallback if tables state is still empty
+      setTables((current) => {
+        if (current.length === 0) {
+          const fallback: TableArea[] = [
+            { id: 't1', name: 'T-01', area: 'Main Dining', capacity: 4, status: 'occupied' },
+            { id: 't2', name: 'T-02', area: 'Main Dining', capacity: 4, status: 'available' },
+            { id: 't3', name: 'T-03', area: 'Main Dining', capacity: 6, status: 'available' },
+            { id: 't4', name: 'AC-01', area: 'AC Hall', capacity: 2, status: 'available' },
+            { id: 't5', name: 'AC-02', area: 'AC Hall', capacity: 4, status: 'reserved' },
+            { id: 't6', name: 'G-01', area: 'Garden Terrace', capacity: 8, status: 'available' },
+          ];
+          localStorage.setItem('desktop_tables', JSON.stringify(fallback));
+          return fallback;
+        }
+        return current;
+      });
+    }
+
+    loadInitialData();
+  }, []);
+
+  // Unique categories list
+  const categories = Array.from(new Set(menuItems.map((item) => item.category)));
+
+  // Handlers for Workbench Tabs
+  const handleNewTab = () => {
+    const newId = `tab-${Date.now()}`;
+    const newTab: TabItem = {
+      id: newId,
+      title: `Billing Tab #${tabs.length + 1}`,
+      selectedTable: 'Takeaway',
+    };
+    setTabs([...tabs, newTab]);
+    setActiveTabId(newId);
+  };
+
+  const handleCloseTab = (id: string) => {
+    if (tabs.length === 1) return; // Keep at least one tab
+    const nextTabs = tabs.filter((t) => t.id !== id);
+    setTabs(nextTabs);
+    if (activeTabId === id) {
+      setActiveTabId(nextTabs[nextTabs.length - 1].id);
+    }
+  };
+
+  const handlePrintReceipt = async (order: Order) => {
+    setOrders((prev) => [order, ...prev]);
+    if (window.electronAPI) {
+      const res = await window.electronAPI.printReceipt(order);
+      console.log('Printer result:', res);
+      // Refresh sync status
+      const updatedSync = await window.electronAPI.getSyncStatus();
+      setSyncStatus(updatedSync);
+    }
+  };
+
+  const handleHoldBill = (items: OrderItem[], table?: string, customer?: string) => {
+    alert(`Bill held for ${table || 'Takeaway'} with ${items.length} items.`);
+  };
+
+  const handleToggleOnline = async () => {
+    if (window.electronAPI) {
+      const updated = await window.electronAPI.toggleOnlineStatus(!syncStatus.isOnline);
+      setSyncStatus(updated);
+    } else {
+      setSyncStatus((prev) => ({ ...prev, isOnline: !prev.isOnline }));
+    }
+  };
+
+  const handleTriggerSync = async () => {
+    if (window.electronAPI) {
+      const res = await window.electronAPI.triggerManualSync();
+      const updatedSync = await window.electronAPI.getSyncStatus();
+      setSyncStatus(updatedSync);
+      const ords = await window.electronAPI.getOrders();
+      setOrders(ords);
+      return res;
+    }
+    return { success: true, syncedCount: 1, message: 'Mock Sync Triggered' };
+  };
+
+  const handleUpdatePrinterConfig = async (newConfig: Partial<PrinterConfig>) => {
+    if (window.electronAPI) {
+      const updated = await window.electronAPI.updatePrinterConfig(newConfig);
+      setPrinterConfig(updated);
+    } else {
+      setPrinterConfig((prev) => ({ ...prev, ...newConfig }));
+    }
+  };
+
+  const handleActivateLicense = async (key: string) => {
+    if (window.electronAPI) {
+      const res = await window.electronAPI.activateLicense(key);
+      if (res.license) setLicenseStatus(res.license);
+      return res;
+    }
+    return { success: true, message: 'Mock License Key Activated' };
+  };
+
+  return (
+    <div className="flex flex-col h-screen w-screen bg-vscode-editor text-vscode-text overflow-hidden select-none relative">
+      {/* Authentication Lock Gate */}
+      {!authUser && (
+        <AuthLockScreen onAuthenticate={handleAuthenticate} />
+      )}
+
+      {/* Main Studio Workbench Header (Next.js layout style) */}
+      <div className="flex-1 flex overflow-hidden">
+        {/* Activity Bar (Far Left) */}
+        <ActivityBar
+          activeView={activeView}
+          setActiveView={setActiveView}
+          pendingSyncCount={syncStatus.pendingQueueCount}
+          authUser={authUser}
+          onLogout={handleLogout}
+        />
+
+        {/* Sidebar Explorer (Collapsible) */}
+        {activeView === 'pos' && (
+          <Sidebar
+            categories={categories}
+            selectedCategory={selectedCategory}
+            onSelectCategory={setSelectedCategory}
+            tables={tables}
+            selectedTable={selectedTable}
+            onSelectTable={(tableNo) => {
+              setSelectedTable(tableNo);
+              // Update active tab title
+              setTabs((prev) =>
+                prev.map((t) =>
+                  t.id === activeTabId
+                    ? { ...t, title: `Bill (${tableNo})`, selectedTable: tableNo }
+                    : t
+                )
+              );
+            }}
+            heldBillsCount={1}
+            openCommandPalette={() => setIsCommandPaletteOpen(true)}
+          />
+        )}
+
+        {/* Central View Content */}
+        <div className="flex-1 flex flex-col overflow-hidden">
+          {activeView === 'pos' && (
+            <TabbedWorkbench
+              tabs={tabs}
+              activeTabId={activeTabId}
+              onSelectTab={setActiveTabId}
+              onCloseTab={handleCloseTab}
+              onNewTab={handleNewTab}
+              menuItems={menuItems}
+              selectedCategory={selectedCategory}
+              onPrintReceipt={handlePrintReceipt}
+              onHoldBill={handleHoldBill}
+              authUser={authUser}
+            />
+          )}
+
+          {activeView === 'tables' && (
+            <TablesFloorMapView
+              tables={tables}
+              onOpenTableBill={(tableName) => {
+                setSelectedTable(tableName);
+                setActiveView('pos');
+                // Open new or select tab with this table
+                const existing = tabs.find((t) => t.selectedTable === tableName);
+                if (existing) {
+                  setActiveTabId(existing.id);
+                } else {
+                  const newId = `tab-${Date.now()}`;
+                  setTabs((prev) => [
+                    ...prev,
+                    { id: newId, title: `Bill (${tableName})`, selectedTable: tableName },
+                  ]);
+                  setActiveTabId(newId);
+                }
+              }}
+              onAddTable={(newTable) => {
+                const created: TableArea = {
+                  ...newTable,
+                  id: `t-${Date.now()}`,
+                  status: 'available',
+                };
+                setTables((prev) => {
+                  const updated = [...prev, created];
+                  localStorage.setItem('desktop_tables', JSON.stringify(updated));
+                  if (window.electronAPI?.saveTables) window.electronAPI.saveTables(updated);
+                  return updated;
+                });
+              }}
+              onBulkAddTables={(bulkTables) => {
+                const createdList: TableArea[] = bulkTables.map((t, idx) => ({
+                  ...t,
+                  id: `t-${Date.now()}-${idx}`,
+                  status: 'available',
+                }));
+                setTables((prev) => {
+                  const updated = [...prev, ...createdList];
+                  localStorage.setItem('desktop_tables', JSON.stringify(updated));
+                  if (window.electronAPI?.saveTables) window.electronAPI.saveTables(updated);
+                  return updated;
+                });
+              }}
+              onDeleteTable={(id) => {
+                setTables((prev) => {
+                  const updated = prev.filter((t) => t.id !== id);
+                  localStorage.setItem('desktop_tables', JSON.stringify(updated));
+                  if (window.electronAPI?.saveTables) window.electronAPI.saveTables(updated);
+                  return updated;
+                });
+              }}
+            />
+          )}
+
+          {activeView === 'history' && (
+            <OrdersHistoryView orders={orders} onReprintReceipt={handlePrintReceipt} />
+          )}
+
+          {activeView === 'hardware' && (
+            <HardwareManagerView
+              printerConfig={printerConfig}
+              onUpdateConfig={handleUpdatePrinterConfig}
+              onPrintTestReceipt={handlePrintReceipt}
+            />
+          )}
+
+          {activeView === 'licensing' && (
+            <LicenseView
+              licenseStatus={licenseStatus}
+              onActivateKey={handleActivateLicense}
+            />
+          )}
+
+          {activeView === 'sync' && (
+            <SyncStatusView
+              syncStatus={syncStatus}
+              onToggleOnline={handleToggleOnline}
+              onTriggerSync={handleTriggerSync}
+            />
+          )}
+
+          {activeView === 'theme' && (
+            <ThemeSettingsView
+              currentTheme={currentTheme}
+              onSelectTheme={(theme) => setCurrentTheme(theme)}
+            />
+          )}
+        </div>
+      </div>
+
+      {/* Command Palette Overlay (Cmd+K) */}
+      <CommandPalette
+        isOpen={isCommandPaletteOpen}
+        onClose={() => setIsCommandPaletteOpen(false)}
+        menuItems={menuItems}
+        onSelectAction={(action, payload) => {
+          if (action === 'new_tab') handleNewTab();
+          else if (action === 'trigger_sync') handleTriggerSync();
+          else if (action === 'view_hardware') setActiveView('hardware');
+          else if (action === 'view_license') setActiveView('licensing');
+          else if (action === 'view_theme') setActiveView('theme');
+        }}
+      />
+
+      {/* IDE Status Bar (Bottom) */}
+      <StatusBar
+        syncStatus={syncStatus}
+        printerConfig={printerConfig}
+        licenseStatus={licenseStatus}
+        onToggleOnline={handleToggleOnline}
+        onOpenSyncView={() => setActiveView('sync')}
+        onOpenPrinterView={() => setActiveView('hardware')}
+        onOpenLicenseView={() => setActiveView('licensing')}
+        authUser={authUser}
+      />
+    </div>
+  );
+}
+
+export default App;

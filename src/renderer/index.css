@@ -1,0 +1,34 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-vscode-editor text-vscode-text font-sans antialiased overflow-hidden select-none;
+  }
+}
+
+/* VS Code Custom Theme Scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--vscode-editor, #1e1e1e);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--vscode-border, #424242);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--vscode-statusbar, #007acc);
+}
+
+/* Command Palette Overlay Backdrop */
+.command-palette-backdrop {
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(4px);
+}

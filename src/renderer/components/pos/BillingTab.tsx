@@ -1,0 +1,353 @@
+import React, { useState } from 'react';
+import { 
+  Search, 
+  Plus, 
+  Minus, 
+  Trash2, 
+  Printer, 
+  CreditCard, 
+  Banknote, 
+  QrCode, 
+  PauseCircle, 
+  CheckCircle2, 
+  Utensils
+} from 'lucide-react';
+import { MenuItem, OrderItem, Order } from '../../types/electron';
+
+interface BillingTabProps {
+  tabId: string;
+  tabTitle: string;
+  menuItems: MenuItem[];
+  selectedCategory: string;
+  selectedTable?: string;
+  onPrintReceipt: (order: Order) => void;
+  onHoldBill: (items: OrderItem[], table?: string, customer?: string) => void;
+}
+
+export const BillingTab: React.FC<BillingTabProps> = ({
+  tabId,
+  tabTitle,
+  menuItems,
+  selectedCategory,
+  selectedTable,
+  onPrintReceipt,
+  onHoldBill,
+}) => {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [cartItems, setCartItems] = useState<OrderItem[]>([]);
+  const [customerName, setCustomerName] = useState('');
+  const [customerPhone, setCustomerPhone] = useState('');
+  const [assignedArea, setAssignedArea] = useState<string>('Main Dining');
+  const [paymentMethod, setPaymentMethod] = useState<'cash' | 'card' | 'upi'>('cash');
+  const [discountPercent, setDiscountPercent] = useState<number>(0);
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [notification, setNotification] = useState<string | null>(null);
+
+  // Filter Menu Items by Category and Search Query
+  const filteredMenuItems = menuItems.filter((item) => {
+    const matchesCategory = selectedCategory === 'All' || item.category === selectedCategory;
+    const matchesSearch =
+      item.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      item.code.toLowerCase().includes(searchQuery.toLowerCase());
+    return matchesCategory && matchesSearch;
+  });
+
+  const addToCart = (item: MenuItem) => {
+    setCartItems((prev) => {
+      const existing = prev.find((x) => x.productId === item.id);
+      if (existing) {
+        return prev.map((x) =>
+          x.productId === item.id ? { ...x, quantity: x.quantity + 1 } : x
+        );
+      }
+      return [
+        ...prev,
+        {
+          id: `cart-item-${Date.now()}-${Math.random().toString(36).substring(2, 5)}`,
+          productId: item.id,
+          name: item.name,
+          quantity: 1,
+          price: item.price,
+        },
+      ];
+    });
+  };
+
+  const updateQuantity = (id: string, delta: number) => {
+    setCartItems((prev) =>
+      prev
+        .map((x) => (x.id === id ? { ...x, quantity: x.quantity + delta } : x))
+        .filter((x) => x.quantity > 0)
+    );
+  };
+
+  const removeFromCart = (id: string) => {
+    setCartItems((prev) => prev.filter((x) => x.id !== id));
+  };
+
+  // Calculations
+  const subtotal = cartItems.reduce((acc, item) => acc + item.price * item.quantity, 0);
+  const discountAmount = (subtotal * discountPercent) / 100;
+  const taxableAmount = subtotal - discountAmount;
+  const tax = taxableAmount * 0.05; // 5% GST
+  const grandTotal = Math.round(taxableAmount + tax);
+
+  const handleCheckout = async () => {
+    if (cartItems.length === 0) return;
+
+    setIsProcessing(true);
+    try {
+      const orderPayload = {
+        tableNumber: selectedTable || 'Quick Counter',
+        customerName: customerName || 'Walk-in Guest',
+        customerPhone,
+        items: cartItems,
+        subtotal,
+        tax,
+        discount: discountAmount,
+        total: grandTotal,
+        paymentMethod,
+        status: 'completed' as const,
+      };
+
+      let completedOrder: Order;
+      if (window.electronAPI) {
+        completedOrder = await window.electronAPI.createOrder(orderPayload);
+      } else {
+        completedOrder = {
+          ...orderPayload,
+          id: `ORD-${Date.now()}`,
+          createdAt: new Date().toISOString(),
+          synced: false,
+        };
+      }
+
+      setNotification(`Order #${completedOrder.id} Completed!`);
+      onPrintReceipt(completedOrder);
+      setCartItems([]);
+      setCustomerName('');
+      setCustomerPhone('');
+      setDiscountPercent(0);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setIsProcessing(false);
+      setTimeout(() => setNotification(null), 4000);
+    }
+  };
+
+  return (
+    <div className="flex-1 flex bg-vscode-editor text-vscode-text overflow-hidden">
+      {/* LEFT: MENU ITEMS GRID & SEARCH */}
+      <div className="flex-1 flex flex-col border-r border-vscode-border">
+        {/* Search & Filter Header */}
+        <div className="p-3 border-b border-vscode-border flex items-center gap-3 bg-vscode-sidebar">
+          <div className="relative flex-1">
+            <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-vscode-muted" />
+            <input
+              type="text"
+              placeholder="Search items by name or code (e.g. 'PBM', 'Biryani')..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full bg-vscode-input text-vscode-text pl-9 pr-4 py-1.5 rounded border border-vscode-border focus:outline-none focus:border-vscode-statusbar text-xs"
+            />
+          </div>
+          <div className="text-xs text-vscode-muted flex items-center gap-2">
+            <span>Table:</span>
+            <span className="bg-vscode-accent text-white px-2 py-0.5 rounded font-mono font-bold">
+              {selectedTable || 'Takeaway'}
+            </span>
+          </div>
+        </div>
+
+        {/* Menu Grid */}
+        <div className="flex-1 overflow-y-auto p-4 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+          {filteredMenuItems.map((item) => (
+            <div
+              key={item.id}
+              onClick={() => addToCart(item)}
+              className="bg-vscode-sidebar hover:bg-vscode-hover border border-vscode-border hover:border-vscode-statusbar rounded-lg p-3 flex flex-col justify-between cursor-pointer transition-all hover:scale-[1.02] shadow-sm group"
+            >
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-vscode-input text-vscode-muted border border-vscode-border">
+                    {item.code}
+                  </span>
+                  <span
+                    className={`w-2.5 h-2.5 rounded-full border ${
+                      item.isVegetarian ? 'border-emerald-500 bg-emerald-500/20' : 'border-red-500 bg-red-500/20'
+                    }`}
+                  />
+                </div>
+                <h4 className="font-semibold text-xs text-vscode-text group-hover:text-vscode-statusbar transition-colors line-clamp-1">
+                  {item.name}
+                </h4>
+                <p className="text-[11px] text-vscode-muted mt-0.5">{item.category}</p>
+              </div>
+
+              <div className="flex items-center justify-between mt-3 pt-2 border-t border-vscode-border">
+                <span className="text-sm font-bold text-emerald-600 font-mono">₹{item.price}</span>
+                <button className="bg-vscode-accent group-hover:bg-vscode-statusbar text-white p-1 rounded transition-colors shadow-sm">
+                  <Plus size={14} />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* RIGHT: ORDER CART & CHECKOUT PANEL */}
+      <div className="w-80 md:w-96 bg-vscode-sidebar flex flex-col border-l border-vscode-border select-none">
+        {/* Cart Header */}
+        <div className="h-11 px-4 border-b border-vscode-border flex items-center justify-between font-semibold text-xs text-vscode-text">
+          <div className="flex items-center gap-2">
+            <Utensils size={15} className="text-vscode-statusbar" />
+            <span>CURRENT BILL ORDER</span>
+          </div>
+          <span className="bg-vscode-input text-vscode-text border border-vscode-border px-2 py-0.5 rounded text-[11px]">
+            {cartItems.reduce((acc, i) => acc + i.quantity, 0)} Items
+          </span>
+        </div>
+
+        {/* Customer Details */}
+        <div className="p-3 border-b border-vscode-border bg-vscode-editor space-y-2">
+          <input
+            type="text"
+            placeholder="Customer Name (Optional)"
+            value={customerName}
+            onChange={(e) => setCustomerName(e.target.value)}
+            className="w-full bg-vscode-input text-vscode-text text-xs px-2.5 py-1 rounded border border-vscode-border focus:outline-none focus:border-vscode-statusbar"
+          />
+        </div>
+
+        {/* Cart Items List */}
+        <div className="flex-1 overflow-y-auto p-3 space-y-2">
+          {cartItems.length === 0 ? (
+            <div className="h-full flex flex-col items-center justify-center text-vscode-muted text-xs space-y-2">
+              <Utensils size={32} className="opacity-40" />
+              <p>No items added to current bill</p>
+              <p className="text-[10px] text-vscode-muted">Click any menu item to add</p>
+            </div>
+          ) : (
+            cartItems.map((item) => (
+              <div
+                key={item.id}
+                className="bg-vscode-editor border border-vscode-border rounded p-2.5 flex items-center justify-between text-xs shadow-sm"
+              >
+                <div className="flex-1 mr-2">
+                  <h5 className="font-semibold text-vscode-text line-clamp-1">{item.name}</h5>
+                  <span className="text-[11px] text-emerald-600 font-mono font-medium">
+                    ₹{item.price} × {item.quantity} = ₹{item.price * item.quantity}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1.5 bg-vscode-input rounded p-0.5 border border-vscode-border">
+                  <button
+                    onClick={() => updateQuantity(item.id, -1)}
+                    className="p-1 hover:bg-vscode-hover text-vscode-text rounded"
+                  >
+                    <Minus size={12} />
+                  </button>
+                  <span className="w-5 text-center font-mono font-bold text-vscode-text text-xs">
+                    {item.quantity}
+                  </span>
+                  <button
+                    onClick={() => updateQuantity(item.id, 1)}
+                    className="p-1 hover:bg-vscode-hover text-vscode-text rounded"
+                  >
+                    <Plus size={12} />
+                  </button>
+                </div>
+
+                <button
+                  onClick={() => removeFromCart(item.id)}
+                  className="ml-2 text-vscode-muted hover:text-red-500 p-1 transition-colors"
+                >
+                  <Trash2 size={13} />
+                </button>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Notification Toast */}
+        {notification && (
+          <div className="mx-3 my-1 bg-emerald-950 border border-emerald-600 text-emerald-300 px-3 py-1.5 rounded text-xs flex items-center gap-2 animate-bounce">
+            <CheckCircle2 size={14} />
+            <span>{notification}</span>
+          </div>
+        )}
+
+        {/* Totals & Payment Section */}
+        <div className="p-3 border-t border-vscode-border bg-vscode-editor space-y-2.5">
+          <div className="space-y-1 text-xs font-mono">
+            <div className="flex justify-between text-vscode-muted">
+              <span>Subtotal</span>
+              <span>₹{subtotal.toFixed(2)}</span>
+            </div>
+            <div className="flex justify-between text-vscode-muted">
+              <span>GST (5%)</span>
+              <span>₹{tax.toFixed(2)}</span>
+            </div>
+            <div className="flex justify-between text-vscode-text font-bold text-base pt-1 border-t border-vscode-border">
+              <span>GRAND TOTAL</span>
+              <span className="text-emerald-600">₹{grandTotal}</span>
+            </div>
+          </div>
+
+          {/* Payment Method Selector */}
+          <div className="grid grid-cols-3 gap-1.5 pt-1">
+            <button
+              onClick={() => setPaymentMethod('cash')}
+              className={`py-1.5 px-2 rounded border flex items-center justify-center gap-1 text-xs font-medium transition-colors ${
+                paymentMethod === 'cash'
+                  ? 'bg-vscode-accent border-vscode-statusbar text-white shadow-sm'
+                  : 'bg-vscode-input border-vscode-border text-vscode-muted hover:text-vscode-text'
+              }`}
+            >
+              <Banknote size={13} /> Cash
+            </button>
+            <button
+              onClick={() => setPaymentMethod('upi')}
+              className={`py-1.5 px-2 rounded border flex items-center justify-center gap-1 text-xs font-medium transition-colors ${
+                paymentMethod === 'upi'
+                  ? 'bg-vscode-accent border-vscode-statusbar text-white shadow-sm'
+                  : 'bg-vscode-input border-vscode-border text-vscode-muted hover:text-vscode-text'
+              }`}
+            >
+              <QrCode size={13} /> UPI
+            </button>
+            <button
+              onClick={() => setPaymentMethod('card')}
+              className={`py-1.5 px-2 rounded border flex items-center justify-center gap-1 text-xs font-medium transition-colors ${
+                paymentMethod === 'card'
+                  ? 'bg-vscode-accent border-vscode-statusbar text-white shadow-sm'
+                  : 'bg-vscode-input border-vscode-border text-vscode-muted hover:text-vscode-text'
+              }`}
+            >
+              <CreditCard size={13} /> Card
+            </button>
+          </div>
+
+          {/* Action Buttons */}
+          <div className="flex gap-2 pt-1">
+            <button
+              onClick={() => onHoldBill(cartItems, selectedTable, customerName)}
+              disabled={cartItems.length === 0}
+              className="flex-1 bg-vscode-input hover:bg-vscode-hover disabled:opacity-50 text-vscode-text py-2 rounded font-medium text-xs flex items-center justify-center gap-1.5 border border-vscode-border shadow-sm"
+            >
+              <PauseCircle size={14} /> Hold Bill
+            </button>
+            <button
+              onClick={handleCheckout}
+              disabled={cartItems.length === 0 || isProcessing}
+              className="flex-[2] bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white py-2 rounded font-bold text-xs flex items-center justify-center gap-1.5 shadow-md transition-all"
+            >
+              <Printer size={15} /> {isProcessing ? 'Printing...' : 'PAY & PRINT RECEIPT'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
