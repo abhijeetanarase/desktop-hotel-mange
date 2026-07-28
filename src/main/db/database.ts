@@ -44,9 +44,42 @@ export interface Order {
   synced: boolean;
 }
 
+export interface AttendanceRecord {
+  id: string;
+  userId: string;
+  userName: string;
+  role: string;
+  date: string; // YYYY-MM-DD
+  status: 'present' | 'absent' | 'half_day' | 'paid_leave';
+  checkInTime?: string;
+  checkOutTime?: string;
+  overtimeHours: number;
+  notes?: string;
+}
+
+export interface SalaryConfigRecord {
+  userId: string;
+  userName: string;
+  baseSalary: number;
+  salaryType: 'monthly' | 'daily' | 'hourly';
+  dailyRate: number;
+  overtimeRatePerHour: number;
+  allowances: number;
+  fixedDeductions: number;
+}
+
+export interface SalaryAdvanceRecord {
+  id: string;
+  userId: string;
+  month: string; // YYYY-MM
+  amount: number;
+  reason: string;
+  date: string;
+}
+
 export interface SyncOutboxItem {
   id: string;
-  action: 'CREATE_ORDER' | 'UPDATE_MENU' | 'UPDATE_TABLE';
+  action: 'CREATE_ORDER' | 'UPDATE_MENU' | 'UPDATE_TABLE' | 'SAVE_ATTENDANCE' | 'SAVE_SALARY_CONFIG' | 'RECORD_ADVANCE';
   payload: any;
   status: 'pending' | 'synced' | 'failed';
   createdAt: string;
@@ -56,6 +89,9 @@ class OfflineDatabase {
   private orders: Order[] = [];
   private menuItems: MenuItem[] = [];
   private tables: TableArea[] = [];
+  private attendanceRecords: AttendanceRecord[] = [];
+  private salaryConfigs: SalaryConfigRecord[] = [];
+  private salaryAdvances: SalaryAdvanceRecord[] = [];
   private syncOutbox: SyncOutboxItem[] = [];
 
   constructor() {
@@ -162,6 +198,88 @@ class OfflineDatabase {
       const order = this.orders.find((o) => o.id === item.payload?.id);
       if (order) order.synced = true;
     }
+  }
+
+  // Attendance Methods
+  public getAttendance(date?: string): AttendanceRecord[] {
+    if (date) {
+      return this.attendanceRecords.filter((a) => a.date === date);
+    }
+    return this.attendanceRecords;
+  }
+
+  public saveAttendance(records: AttendanceRecord[]): AttendanceRecord[] {
+    records.forEach((rec) => {
+      const idx = this.attendanceRecords.findIndex(
+        (a) => a.userId === rec.userId && a.date === rec.date
+      );
+      if (idx >= 0) {
+        this.attendanceRecords[idx] = rec;
+      } else {
+        this.attendanceRecords.push(rec);
+      }
+    });
+
+    // Queue in Outbox for Cloud sync
+    this.syncOutbox.push({
+      id: `outbox-att-${Date.now()}`,
+      action: 'SAVE_ATTENDANCE',
+      payload: records,
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+    });
+
+    return this.attendanceRecords;
+  }
+
+  // Salary Config Methods
+  public getSalaryConfigs(): SalaryConfigRecord[] {
+    return this.salaryConfigs;
+  }
+
+  public saveSalaryConfig(config: SalaryConfigRecord): SalaryConfigRecord {
+    const idx = this.salaryConfigs.findIndex((c) => c.userId === config.userId);
+    if (idx >= 0) {
+      this.salaryConfigs[idx] = config;
+    } else {
+      this.salaryConfigs.push(config);
+    }
+
+    this.syncOutbox.push({
+      id: `outbox-salcfg-${Date.now()}`,
+      action: 'SAVE_SALARY_CONFIG',
+      payload: config,
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+    });
+
+    return config;
+  }
+
+  // Salary Advances Methods
+  public getSalaryAdvances(userId?: string, month?: string): SalaryAdvanceRecord[] {
+    let res = this.salaryAdvances;
+    if (userId) res = res.filter((a) => a.userId === userId);
+    if (month) res = res.filter((a) => a.month === month);
+    return res;
+  }
+
+  public addSalaryAdvance(advance: Omit<SalaryAdvanceRecord, 'id'>): SalaryAdvanceRecord {
+    const created: SalaryAdvanceRecord = {
+      ...advance,
+      id: `adv-${Date.now()}`,
+    };
+    this.salaryAdvances.push(created);
+
+    this.syncOutbox.push({
+      id: `outbox-adv-${Date.now()}`,
+      action: 'RECORD_ADVANCE',
+      payload: created,
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+    });
+
+    return created;
   }
 }
 

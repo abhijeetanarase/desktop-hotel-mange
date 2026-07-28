@@ -67,7 +67,7 @@ function registerIpcHandlers() {
 
   // External Portal Auth IPC - Industry Standard OAuth Browser Handoff
   ipcMain.handle('app:openLoginPortal', (_, targetUrl?: string) => {
-    const loginUrl = targetUrl || 'http://localhost:3000/auth/login?desktop=true';
+    const loginUrl = targetUrl || 'http://localhost:3000/auth/desktop';
     return shell.openExternal(loginUrl);
   });
 }

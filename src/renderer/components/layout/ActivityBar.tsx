@@ -14,10 +14,12 @@ import {
   ExternalLink,
   ShieldCheck,
   Sparkles,
-  LogOut
+  LogOut,
+  CalendarCheck,
+  Banknote
 } from 'lucide-react';
 
-export type ActivityView = 'pos' | 'history' | 'hardware' | 'licensing' | 'sync' | 'tables' | 'theme';
+export type ActivityView = 'pos' | 'history' | 'hardware' | 'licensing' | 'sync' | 'tables' | 'theme' | 'attendance' | 'salary';
 
 interface ActivityBarProps {
   activeView: ActivityView;
@@ -40,10 +42,12 @@ export const ActivityBar: React.FC<ActivityBarProps> = ({
     { id: 'tables', icon: Grid, label: 'Table Floor Map (Cmd+1)' },
     { id: 'pos', icon: Receipt, label: 'POS Billing Workbench (Cmd+2)' },
     { id: 'history', icon: History, label: 'Orders & Invoices (Cmd+3)' },
-    { id: 'hardware', icon: Printer, label: 'Hardware Printers (Cmd+4)' },
-    { id: 'licensing', icon: KeyRound, label: 'License & Subscription (Cmd+5)' },
-    { id: 'sync', icon: RefreshCw, label: 'MongoDB Sync Queue (Cmd+6)', badge: pendingSyncCount },
-    { id: 'theme', icon: Palette, label: 'UI Theme & Appearance (Cmd+7)' },
+    { id: 'attendance', icon: CalendarCheck, label: 'Staff Attendance Log (Cmd+4)' },
+    { id: 'salary', icon: Banknote, label: 'Payroll & Salary Calculator (Cmd+5)' },
+    { id: 'hardware', icon: Printer, label: 'Hardware Printers (Cmd+6)' },
+    { id: 'licensing', icon: KeyRound, label: 'License & Subscription (Cmd+7)' },
+    { id: 'sync', icon: RefreshCw, label: 'MongoDB Sync Queue (Cmd+8)', badge: pendingSyncCount },
+    { id: 'theme', icon: Palette, label: 'UI Theme & Appearance (Cmd+9)' },
   ];
 
   return (

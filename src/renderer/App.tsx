@@ -11,11 +11,13 @@ import { OrdersHistoryView } from './components/orders/OrdersHistoryView';
 import { TablesFloorMapView } from './components/tables/TablesFloorMapView';
 import { ThemeSettingsView, AppTheme, THEME_VARIABLES } from './components/theme/ThemeSettingsView';
 import { AuthLockScreen } from './components/auth/AuthLockScreen';
+import { AttendanceView } from './components/attendance/AttendanceView';
+import { SalaryView } from './components/salary/SalaryView';
 import { MenuItem, TableArea, Order, PrinterConfig, LicenseStatus, SyncStatus, OrderItem } from './types/electron';
 
 export function App() {
   // Desktop Authentication Lock State
-  const [authUser, setAuthUser] = useState<{ email: string; name: string; role: string; restaurantName: string } | null>(() => {
+  const [authUser, setAuthUser] = useState<{ email: string; name: string; role: string; restaurantName: string; token?: string } | null>(() => {
     try {
       const saved = localStorage.getItem('desktop_auth_user');
       return saved ? JSON.parse(saved) : null;
@@ -24,9 +26,12 @@ export function App() {
     }
   });
 
-  const handleAuthenticate = (user: { email: string; name: string; role: string; restaurantName: string }) => {
+  const handleAuthenticate = (user: { email: string; name: string; role: string; restaurantName: string; token?: string }) => {
     setAuthUser(user);
     localStorage.setItem('desktop_auth_user', JSON.stringify(user));
+    if (user.token) {
+      localStorage.setItem('desktop_auth_token', user.token);
+    }
   };
 
   const handleLogout = async () => {
@@ -98,35 +103,75 @@ export function App() {
     serverUrl: 'http://localhost:3000/api/sync/desktop',
   });
 
+  const syncWithCloudServer = async (userObj?: any) => {
+    const targetUser = userObj || authUser;
+    if (!targetUser) return;
+
+    const token = targetUser.token || localStorage.getItem('desktop_auth_token') || `desktop-auth-jwt-${targetUser.email}`;
+    const email = targetUser.email || '';
+
+    try {
+      const res = await fetch('http://localhost:3000/api/sync/desktop', {
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'x-desktop-user-email': email,
+          'x-desktop-token': token,
+        },
+        cache: 'no-store',
+      });
+      if (res.ok) {
+        const cloudData = await res.json();
+        if (cloudData && Array.isArray(cloudData.tables) && cloudData.tables.length > 0) {
+          setTables(cloudData.tables);
+          localStorage.setItem('desktop_tables', JSON.stringify(cloudData.tables));
+          if (window.electronAPI?.saveTables) {
+            await window.electronAPI.saveTables(cloudData.tables);
+          }
+        }
+        if (cloudData && Array.isArray(cloudData.menuItems) && cloudData.menuItems.length > 0) {
+          setMenuItems(cloudData.menuItems);
+          if (window.electronAPI?.saveMenuItems) {
+            await window.electronAPI.saveMenuItems(cloudData.menuItems);
+          }
+        }
+        setSyncStatus((prev) => ({
+          ...prev,
+          isOnline: true,
+          lastSyncedAt: new Date().toLocaleTimeString(),
+          pendingQueueCount: 0,
+        }));
+      }
+    } catch (err) {
+      console.warn('Next.js Cloud Sync API unreached. Operating in Offline SQLite Mode.');
+    }
+  };
+
   // Load Data on Startup & Sync Tables from Cloud API with Offline Persistence
   useEffect(() => {
     async function loadInitialData() {
-      let loadedTables: TableArea[] = [];
-
       // 1. Load offline cached tables immediately from localStorage
       try {
         const cachedTables = localStorage.getItem('desktop_tables');
         if (cachedTables) {
-          loadedTables = JSON.parse(cachedTables);
+          const loadedTables = JSON.parse(cachedTables);
           if (loadedTables.length > 0) setTables(loadedTables);
         }
       } catch (e) {
         console.warn('Failed to parse cached offline tables:', e);
       }
 
-      // 2. Fetch system configurations from Electron SQLite IPC
+      // 2. Check if we have electron bridge
       if (window.electronAPI) {
         try {
-          const items = await window.electronAPI.getMenuItems();
-          const tbls = await window.electronAPI.getTables();
-          const ords = await window.electronAPI.getOrders();
-          const pConfig = await window.electronAPI.getPrinterConfig();
-          const lStatus = await window.electronAPI.getLicenseStatus();
-          const sStatus = await window.electronAPI.getSyncStatus();
+          const [tbls, ords, pConfig, lStatus, sStatus] = await Promise.all([
+            window.electronAPI.getTables(),
+            window.electronAPI.getOrders(),
+            window.electronAPI.getPrinterConfig(),
+            window.electronAPI.getLicenseStatus(),
+            window.electronAPI.getSyncStatus(),
+          ]);
 
-          setMenuItems(items);
           if (tbls && tbls.length > 0) {
-            loadedTables = tbls;
             setTables(tbls);
           }
           setOrders(ords);
@@ -138,29 +183,9 @@ export function App() {
         }
       }
 
-      // 3. Fetch real-time Cloud Tables from Next.js API & Cache into SQLite Database
-      try {
-        const res = await fetch('http://localhost:3000/api/sync/desktop', { cache: 'no-store' });
-        if (res.ok) {
-          const cloudData = await res.json();
-          console.log(cloudData.tables);
-
-          if (cloudData && Array.isArray(cloudData.tables) && cloudData.tables.length > 0) {
-            setTables(cloudData.tables);
-            localStorage.setItem('desktop_tables', JSON.stringify(cloudData.tables));
-            if (window.electronAPI?.saveTables) {
-              await window.electronAPI.saveTables(cloudData.tables);
-            }
-          }
-          if (cloudData && Array.isArray(cloudData.menuItems) && cloudData.menuItems.length > 0) {
-            setMenuItems(cloudData.menuItems);
-            if (window.electronAPI?.saveMenuItems) {
-              await window.electronAPI.saveMenuItems(cloudData.menuItems);
-            }
-          }
-        }
-      } catch (err) {
-        console.warn('Next.js Cloud Tables API unreached. Operating in full Offline SQLite Mode.');
+      // 3. Sync real-time Cloud Tables & MenuItems if authenticated
+      if (authUser) {
+        await syncWithCloudServer(authUser);
       }
 
       // 4. Default tables fallback if tables state is still empty
@@ -183,6 +208,16 @@ export function App() {
 
     loadInitialData();
   }, []);
+
+  // Automatically sync with Cloud Next.js API whenever authUser changes and every 15s
+  useEffect(() => {
+    if (!authUser) return;
+    syncWithCloudServer(authUser);
+    const intervalId = setInterval(() => {
+      syncWithCloudServer(authUser);
+    }, 15000);
+    return () => clearInterval(intervalId);
+  }, [authUser]);
 
   // Unique categories list
   const categories = Array.from(new Set(menuItems.map((item) => item.category)));
@@ -379,6 +414,14 @@ export function App() {
 
           {activeView === 'history' && (
             <OrdersHistoryView orders={orders} onReprintReceipt={handlePrintReceipt} />
+          )}
+
+          {activeView === 'attendance' && (
+            <AttendanceView />
+          )}
+
+          {activeView === 'salary' && (
+            <SalaryView />
           )}
 
           {activeView === 'hardware' && (
