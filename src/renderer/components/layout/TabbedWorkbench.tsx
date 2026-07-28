@@ -18,7 +18,7 @@ interface TabbedWorkbenchProps {
   menuItems: MenuItem[];
   selectedCategory: string;
   onPrintReceipt: (order: Order) => void;
-  onHoldBill: (items: OrderItem[], table?: string, customer?: string) => void;
+  onHoldBill: (items: OrderItem[], table?: string, customer?: string, notes?: string) => void;
   authUser?: { email: string; name: string; role: string; restaurantName: string } | null;
 }
 

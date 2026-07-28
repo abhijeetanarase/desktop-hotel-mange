@@ -82,6 +82,7 @@ export interface ElectronAPI {
   getPrinterConfig: () => Promise<PrinterConfig>;
   updatePrinterConfig: (config: Partial<PrinterConfig>) => Promise<PrinterConfig>;
   printReceipt: (order: Order) => Promise<{ success: boolean; message: string }>;
+  printKOT: (kot: { id: string; tableNumber?: string; customerName?: string; items: OrderItem[]; notes?: string; createdAt: string }) => Promise<{ success: boolean; message: string }>;
 
   getLicenseStatus: () => Promise<LicenseStatus>;
   activateLicense: (key: string) => Promise<{ success: boolean; message: string; license?: LicenseStatus }>;

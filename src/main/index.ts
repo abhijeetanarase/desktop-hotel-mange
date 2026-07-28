@@ -55,6 +55,7 @@ function registerIpcHandlers() {
   ipcMain.handle('printer:getConfig', () => printerService.getConfig());
   ipcMain.handle('printer:updateConfig', (_, config) => printerService.updateConfig(config));
   ipcMain.handle('printer:print', (_, order) => printerService.printReceipt(order));
+  ipcMain.handle('printer:printKOT', (_, kot) => printerService.printKOT(kot));
 
   // License IPC
   ipcMain.handle('license:getStatus', () => licenseService.getLicenseStatus());

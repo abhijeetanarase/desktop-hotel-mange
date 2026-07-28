@@ -13,6 +13,7 @@ export const electronAPI = {
   getPrinterConfig: () => ipcRenderer.invoke('printer:getConfig'),
   updatePrinterConfig: (config: any) => ipcRenderer.invoke('printer:updateConfig', config),
   printReceipt: (order: any) => ipcRenderer.invoke('printer:print', order),
+  printKOT: (kot: any) => ipcRenderer.invoke('printer:printKOT', kot),
 
   // Licensing APIs
   getLicenseStatus: () => ipcRenderer.invoke('license:getStatus'),

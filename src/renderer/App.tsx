@@ -254,8 +254,24 @@ export function App() {
     }
   };
 
-  const handleHoldBill = (items: OrderItem[], table?: string, customer?: string) => {
-    alert(`Bill held for ${table || 'Takeaway'} with ${items.length} items.`);
+  const handlePrintKOT = async (items: OrderItem[], table?: string, customer?: string, notes?: string) => {
+    const kotData = {
+      id: `KOT-${Math.floor(1000 + Math.random() * 9000)}`,
+      tableNumber: table || 'Takeaway',
+      customerName: customer,
+      items,
+      notes,
+      createdAt: new Date().toISOString(),
+    };
+    if (window.electronAPI) {
+      const res = await window.electronAPI.printKOT(kotData);
+      console.log('KOT Print Result:', res);
+    }
+    return kotData;
+  };
+
+  const handleHoldBill = (items: OrderItem[], table?: string, customer?: string, notes?: string) => {
+    handlePrintKOT(items, table, customer, notes);
   };
 
   const handleToggleOnline = async () => {
