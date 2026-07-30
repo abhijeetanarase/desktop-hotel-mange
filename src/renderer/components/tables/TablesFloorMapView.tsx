@@ -9,6 +9,7 @@ interface TablesFloorMapViewProps {
   onAddTable: (table: Omit<TableArea, 'id' | 'status'>) => void;
   onBulkAddTables: (tables: Omit<TableArea, 'id' | 'status'>[]) => void;
   onDeleteTable: (id: string) => void;
+  initialMode?: 'floormap' | 'bulk';
 }
 
 export const TablesFloorMapView: React.FC<TablesFloorMapViewProps> = ({
@@ -17,8 +18,15 @@ export const TablesFloorMapView: React.FC<TablesFloorMapViewProps> = ({
   onAddTable,
   onBulkAddTables,
   onDeleteTable,
+  initialMode = 'floormap',
 }) => {
-  const [viewMode, setViewMode] = useState<'floormap' | 'bulk'>('floormap');
+  const [viewMode, setViewMode] = useState<'floormap' | 'bulk'>(initialMode);
+  
+  React.useEffect(() => {
+    if (initialMode) {
+      setViewMode(initialMode);
+    }
+  }, [initialMode]);
   const [selectedArea, setSelectedArea] = useState<string>('All');
 
   const areas = ['All', ...Array.from(new Set(tables.map((t) => t.area)))];

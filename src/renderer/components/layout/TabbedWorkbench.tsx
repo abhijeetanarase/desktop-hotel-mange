@@ -17,9 +17,11 @@ interface TabbedWorkbenchProps {
   onNewTab: () => void;
   menuItems: MenuItem[];
   selectedCategory: string;
+  onSelectCategory?: (category: string) => void;
   onPrintReceipt: (order: Order) => void;
   onHoldBill: (items: OrderItem[], table?: string, customer?: string, notes?: string) => void;
   authUser?: { email: string; name: string; role: string; restaurantName: string } | null;
+  onOpenAddMenuItemModal?: () => void;
 }
 
 export const TabbedWorkbench: React.FC<TabbedWorkbenchProps> = ({
@@ -30,9 +32,11 @@ export const TabbedWorkbench: React.FC<TabbedWorkbenchProps> = ({
   onNewTab,
   menuItems,
   selectedCategory,
+  onSelectCategory,
   onPrintReceipt,
   onHoldBill,
   authUser,
+  onOpenAddMenuItemModal,
 }) => {
   const activeTab = tabs.find((t) => t.id === activeTabId) || tabs[0];
 
@@ -78,6 +82,18 @@ export const TabbedWorkbench: React.FC<TabbedWorkbenchProps> = ({
           <Plus size={15} />
         </button>
 
+        {/* Quick Add Menu Item Button in Tab Bar */}
+        {onOpenAddMenuItemModal && (
+          <button
+            onClick={onOpenAddMenuItemModal}
+            title="Add New Menu Item"
+            className="h-full px-3 text-[11px] font-bold text-emerald-400 hover:text-white hover:bg-emerald-600/40 flex items-center gap-1.5 transition-colors border-r border-vscode-border"
+          >
+            <Plus size={13} />
+            <span>+ Add Menu Item</span>
+          </button>
+        )}
+
         {/* Right Corner: User Account Badge & Login status */}
         <div className="ml-auto h-full px-3 flex items-center gap-2 border-l border-vscode-border bg-vscode-sidebar">
           {authUser ? (
@@ -106,9 +122,11 @@ export const TabbedWorkbench: React.FC<TabbedWorkbenchProps> = ({
           tabTitle={activeTab.title}
           menuItems={menuItems}
           selectedCategory={selectedCategory}
+          onSelectCategory={onSelectCategory}
           selectedTable={activeTab.selectedTable}
           onPrintReceipt={onPrintReceipt}
           onHoldBill={onHoldBill}
+          onOpenAddMenuItemModal={onOpenAddMenuItemModal}
         />
       )}
     </div>
