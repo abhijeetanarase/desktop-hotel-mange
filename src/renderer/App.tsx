@@ -62,7 +62,8 @@ export function App() {
   const [tableMode, setTableMode] = useState<'floormap' | 'bulk'>('floormap');
   const [currentTheme, setCurrentTheme] = useState<AppTheme>('vscode-high-contrast');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
-  const [selectedTable, setSelectedTable] = useState<string>('');
+  const [selectedTable, setSelectedTable] = useState<string>('T-01');
+  const [autoOpenPayment, setAutoOpenPayment] = useState<boolean>(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState<boolean>(false);
   const [isAddMenuItemModalOpen, setIsAddMenuItemModalOpen] = useState<boolean>(false);
 
@@ -92,6 +93,25 @@ export function App() {
       }
     } catch (e) {}
     return DEFAULT_MENU_ITEMS;
+  });
+
+  // Table active orders state map (tableNumber -> items, customer details, sent KOT tracking)
+  const [activeTableOrders, setActiveTableOrders] = useState<Record<string, { items: OrderItem[]; customerName?: string; customerPhone?: string; sentKotItems?: Record<string, number>; kotCount?: number }>>(() => {
+    try {
+      const saved = localStorage.getItem('desktop_active_table_orders');
+      if (saved) return JSON.parse(saved);
+    } catch (e) {}
+    return {
+      'T-01': {
+        customerName: 'Rahul Sharma',
+        items: [
+          { id: 'oi-1', productId: 'm1', name: 'Paneer Butter Masala', quantity: 1, price: 280 },
+          { id: 'oi-2', productId: 'm3', name: 'Butter Naan', quantity: 3, price: 50 },
+        ],
+        sentKotItems: { 'm1': 1, 'm3': 3 },
+        kotCount: 1,
+      },
+    };
   });
 
   const [tables, setTables] = useState<TableArea[]>([]);
@@ -203,6 +223,61 @@ export function App() {
         console.warn('Next.js Cloud Sync API unreached. Operating in Offline Mode.');
       }
     }
+  };
+
+  // Active Table Order Handlers
+  const handleSaveTableOrder = (
+    tableNumber: string,
+    items: OrderItem[],
+    customerName?: string,
+    customerPhone?: string,
+    sentKotItems?: Record<string, number>,
+    kotCount?: number
+  ) => {
+    if (!tableNumber || tableNumber === 'Takeaway' || tableNumber === 'Quick Counter') return;
+
+    setActiveTableOrders((prev) => {
+      const prevOrder = prev[tableNumber];
+      const updated = {
+        ...prev,
+        [tableNumber]: {
+          items,
+          customerName,
+          customerPhone,
+          sentKotItems: sentKotItems !== undefined ? sentKotItems : prevOrder?.sentKotItems,
+          kotCount: kotCount !== undefined ? kotCount : prevOrder?.kotCount,
+        },
+      };
+      localStorage.setItem('desktop_active_table_orders', JSON.stringify(updated));
+      return updated;
+    });
+
+    if (items.length > 0) {
+      setTables((prev) => {
+        const updated = prev.map((t) => (t.name === tableNumber ? { ...t, status: 'occupied' as const } : t));
+        localStorage.setItem('desktop_tables', JSON.stringify(updated));
+        if (window.electronAPI?.saveTables) window.electronAPI.saveTables(updated);
+        return updated;
+      });
+    }
+  };
+
+  const handleOrderCompleted = (tableNumber?: string) => {
+    if (!tableNumber || tableNumber === 'Takeaway' || tableNumber === 'Quick Counter') return;
+
+    setActiveTableOrders((prev) => {
+      const updated = { ...prev };
+      delete updated[tableNumber];
+      localStorage.setItem('desktop_active_table_orders', JSON.stringify(updated));
+      return updated;
+    });
+
+    setTables((prev) => {
+      const updated = prev.map((t) => (t.name === tableNumber ? { ...t, status: 'available' as const } : t));
+      localStorage.setItem('desktop_tables', JSON.stringify(updated));
+      if (window.electronAPI?.saveTables) window.electronAPI.saveTables(updated);
+      return updated;
+    });
   };
 
   // Add Menu Item Handler
@@ -371,6 +446,9 @@ export function App() {
 
   const handleHoldBill = (items: OrderItem[], table?: string, customer?: string, notes?: string) => {
     handlePrintKOT(items, table, customer, notes);
+    if (table) {
+      handleSaveTableOrder(table, items, customer);
+    }
   };
 
   const handleToggleOnline = async () => {
@@ -450,6 +528,7 @@ export function App() {
             selectedTable={selectedTable}
             onSelectTable={(tableNo) => {
               setSelectedTable(tableNo);
+              setAutoOpenPayment(false);
               // Update active tab title
               setTabs((prev) =>
                 prev.map((t) =>
@@ -459,7 +538,7 @@ export function App() {
                 )
               );
             }}
-            heldBillsCount={1}
+            heldBillsCount={Object.keys(activeTableOrders).length}
             openCommandPalette={() => setIsCommandPaletteOpen(true)}
             onOpenAddMenuItemModal={() => setIsAddMenuItemModalOpen(true)}
             onOpenBulkTables={handleOpenBulkTables}
@@ -472,7 +551,10 @@ export function App() {
             <TabbedWorkbench
               tabs={tabs}
               activeTabId={activeTabId}
-              onSelectTab={setActiveTabId}
+              onSelectTab={(tabId) => {
+                setActiveTabId(tabId);
+                setAutoOpenPayment(false);
+              }}
               onCloseTab={handleCloseTab}
               onNewTab={handleNewTab}
               menuItems={menuItems}
@@ -482,6 +564,10 @@ export function App() {
               onHoldBill={handleHoldBill}
               authUser={authUser}
               onOpenAddMenuItemModal={() => setIsAddMenuItemModalOpen(true)}
+              activeTableOrders={activeTableOrders}
+              onSaveTableOrder={handleSaveTableOrder}
+              onOrderCompleted={handleOrderCompleted}
+              autoOpenPayment={autoOpenPayment}
             />
           )}
 
@@ -489,8 +575,11 @@ export function App() {
             <TablesFloorMapView
               tables={tables}
               initialMode={tableMode}
-              onOpenTableBill={(tableName) => {
+              activeTableOrders={activeTableOrders}
+              onCleanTable={handleOrderCompleted}
+              onOpenTableBill={(tableName, autoPayment = false) => {
                 setSelectedTable(tableName);
+                setAutoOpenPayment(autoPayment);
                 setActiveView('pos');
                 // Open new or select tab with this table
                 const existing = tabs.find((t) => t.selectedTable === tableName);

@@ -22,6 +22,10 @@ interface TabbedWorkbenchProps {
   onHoldBill: (items: OrderItem[], table?: string, customer?: string, notes?: string) => void;
   authUser?: { email: string; name: string; role: string; restaurantName: string } | null;
   onOpenAddMenuItemModal?: () => void;
+  activeTableOrders?: Record<string, { items: OrderItem[]; customerName?: string; customerPhone?: string; sentKotItems?: Record<string, number>; kotCount?: number }>;
+  onSaveTableOrder?: (tableNumber: string, items: OrderItem[], customerName?: string, customerPhone?: string, sentKotItems?: Record<string, number>, kotCount?: number) => void;
+  onOrderCompleted?: (tableNumber?: string) => void;
+  autoOpenPayment?: boolean;
 }
 
 export const TabbedWorkbench: React.FC<TabbedWorkbenchProps> = ({
@@ -37,6 +41,10 @@ export const TabbedWorkbench: React.FC<TabbedWorkbenchProps> = ({
   onHoldBill,
   authUser,
   onOpenAddMenuItemModal,
+  activeTableOrders,
+  onSaveTableOrder,
+  onOrderCompleted,
+  autoOpenPayment,
 }) => {
   const activeTab = tabs.find((t) => t.id === activeTabId) || tabs[0];
 
@@ -124,9 +132,13 @@ export const TabbedWorkbench: React.FC<TabbedWorkbenchProps> = ({
           selectedCategory={selectedCategory}
           onSelectCategory={onSelectCategory}
           selectedTable={activeTab.selectedTable}
+          autoOpenPayment={autoOpenPayment}
           onPrintReceipt={onPrintReceipt}
           onHoldBill={onHoldBill}
           onOpenAddMenuItemModal={onOpenAddMenuItemModal}
+          activeTableOrders={activeTableOrders}
+          onSaveTableOrder={onSaveTableOrder}
+          onOrderCompleted={onOrderCompleted}
         />
       )}
     </div>
