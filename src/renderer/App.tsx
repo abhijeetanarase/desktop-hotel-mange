@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { ActivityBar, ActivityView } from './components/layout/ActivityBar';
 import { Sidebar } from './components/layout/Sidebar';
 import { TabbedWorkbench, TabItem } from './components/layout/TabbedWorkbench';
@@ -47,7 +47,7 @@ export function App() {
   const [activeView, setActiveView] = useState<ActivityView>('tables');
   const [currentTheme, setCurrentTheme] = useState<AppTheme>('vscode-high-contrast');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
-  const [selectedTable, setSelectedTable] = useState<string>('T-01');
+  const [selectedTable, setSelectedTable] = useState<string>('');
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState<boolean>(false);
 
   // Dynamically Apply Theme CSS Variables to documentElement
@@ -62,8 +62,7 @@ export function App() {
 
   // Workbench Tabs state
   const [tabs, setTabs] = useState<TabItem[]>([
-    { id: 'tab-1', title: 'Billing Tab #1 (T-01)', selectedTable: 'T-01' },
-    { id: 'tab-2', title: 'Billing Tab #2 (Takeaway)', selectedTable: 'Takeaway' },
+    { id: 'tab-1', title: 'Billing Tab #1', selectedTable: 'Takeaway' },
   ]);
   const [activeTabId, setActiveTabId] = useState<string>('tab-1');
 
@@ -96,128 +95,132 @@ export function App() {
   });
 
   const [syncStatus, setSyncStatus] = useState<SyncStatus>({
-    isOnline: true,
-    pendingQueueCount: 1,
-    lastSyncedAt: new Date().toISOString(),
-    mongoDbConnectionStatus: 'connected',
+    isOnline: navigator.onLine,
+    pendingQueueCount: 0,
+    lastSyncedAt: 'Never',
+    mongoDbConnectionStatus: navigator.onLine ? 'connected' : 'offline',
     serverUrl: 'http://localhost:3000/api/sync/desktop',
   });
+
+  // Debounced sync — batches rapid table add/delete operations into one sync call.
+  // This prevents the outbox from growing during bulk operations and eliminates
+  // concurrent sync calls that fight over the same outbox data.
+  const syncDebounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const debouncedSync = useCallback(
+    (userObj?: any, delayMs = 1500) => {
+      if (syncDebounceTimer.current) clearTimeout(syncDebounceTimer.current);
+      syncDebounceTimer.current = setTimeout(() => {
+        syncWithCloudServer(userObj);
+      }, delayMs);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
 
   const syncWithCloudServer = async (userObj?: any) => {
     const targetUser = userObj || authUser;
     if (!targetUser) return;
 
-    const token = targetUser.token || localStorage.getItem('desktop_auth_token') || `desktop-auth-jwt-${targetUser.email}`;
+    const token =
+      targetUser.token ||
+      localStorage.getItem('desktop_auth_token') ||
+      `desktop-auth-jwt-${targetUser.email}`;
     const email = targetUser.email || '';
 
-    try {
-      const res = await fetch('http://localhost:3000/api/sync/desktop', {
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'x-desktop-user-email': email,
-          'x-desktop-token': token,
-        },
-        cache: 'no-store',
-      });
-      if (res.ok) {
-        const cloudData = await res.json();
-        if (cloudData && Array.isArray(cloudData.tables) && cloudData.tables.length > 0) {
-          setTables(cloudData.tables);
-          localStorage.setItem('desktop_tables', JSON.stringify(cloudData.tables));
-          if (window.electronAPI?.saveTables) {
-            await window.electronAPI.saveTables(cloudData.tables);
-          }
-        }
-        if (cloudData && Array.isArray(cloudData.menuItems) && cloudData.menuItems.length > 0) {
-          setMenuItems(cloudData.menuItems);
-          if (window.electronAPI?.saveMenuItems) {
-            await window.electronAPI.saveMenuItems(cloudData.menuItems);
-          }
-        }
-        setSyncStatus((prev) => ({
-          ...prev,
-          isOnline: true,
-          lastSyncedAt: new Date().toLocaleTimeString(),
-          pendingQueueCount: 0,
-        }));
-      }
-    } catch (err) {
-      console.warn('Next.js Cloud Sync API unreached. Operating in Offline SQLite Mode.');
+    // Always set auth token BEFORE triggering sync
+    if (window.electronAPI?.setSyncAuthToken) {
+      await window.electronAPI.setSyncAuthToken(token, email);
+    }
+
+    // Trigger the sync engine push+pull cycle in Electron main process.
+    // SyncEngine handles both POST (outbox push) and GET (cloud pull),
+    // and sends updated tables/menus via 'sync:data-updated' event.
+    if (window.electronAPI?.triggerManualSync) {
+      await window.electronAPI.triggerManualSync();
+      const updatedStatus = await window.electronAPI.getSyncStatus();
+      setSyncStatus(updatedStatus);
     }
   };
 
-  // Load Data on Startup & Sync Tables from Cloud API with Offline Persistence
+  // Load Data on Startup
   useEffect(() => {
     async function loadInitialData() {
-      // 1. Load offline cached tables immediately from localStorage
-      try {
-        const cachedTables = localStorage.getItem('desktop_tables');
-        if (cachedTables) {
-          const loadedTables = JSON.parse(cachedTables);
-          if (loadedTables.length > 0) setTables(loadedTables);
-        }
-      } catch (e) {
-        console.warn('Failed to parse cached offline tables:', e);
-      }
-
-      // 2. Check if we have electron bridge
+      // 1. Load persisted data from electron main process (file-backed SQLite)
       if (window.electronAPI) {
         try {
-          const [tbls, ords, pConfig, lStatus, sStatus] = await Promise.all([
+          const [tbls, menus, ords, pConfig, lStatus, sStatus] = await Promise.all([
             window.electronAPI.getTables(),
+            window.electronAPI.getMenuItems(),
             window.electronAPI.getOrders(),
             window.electronAPI.getPrinterConfig(),
             window.electronAPI.getLicenseStatus(),
             window.electronAPI.getSyncStatus(),
           ]);
 
-          if (tbls && tbls.length > 0) {
-            setTables(tbls);
-          }
+          if (tbls && tbls.length > 0) setTables(tbls);
+          if (menus && menus.length > 0) setMenuItems(menus);
           setOrders(ords);
           setPrinterConfig(pConfig);
           setLicenseStatus(lStatus);
           setSyncStatus(sStatus);
+
+          console.log('[App] Loaded from local DB — tables:', tbls?.length, 'menus:', menus?.length, 'orders:', ords?.length);
         } catch (e) {
-          console.error('Error fetching initial data from electronAPI:', e);
+          console.error('[App] Error loading initial data from electronAPI:', e);
         }
       }
-
-      // 3. Sync real-time Cloud Tables & MenuItems if authenticated
-      if (authUser) {
-        await syncWithCloudServer(authUser);
-      }
-
-      // 4. Default tables fallback if tables state is still empty
-      setTables((current) => {
-        if (current.length === 0) {
-          const fallback: TableArea[] = [
-            { id: 't1', name: 'T-01', area: 'Main Dining', capacity: 4, status: 'occupied' },
-            { id: 't2', name: 'T-02', area: 'Main Dining', capacity: 4, status: 'available' },
-            { id: 't3', name: 'T-03', area: 'Main Dining', capacity: 6, status: 'available' },
-            { id: 't4', name: 'AC-01', area: 'AC Hall', capacity: 2, status: 'available' },
-            { id: 't5', name: 'AC-02', area: 'AC Hall', capacity: 4, status: 'reserved' },
-            { id: 't6', name: 'G-01', area: 'Garden Terrace', capacity: 8, status: 'available' },
-          ];
-          localStorage.setItem('desktop_tables', JSON.stringify(fallback));
-          return fallback;
-        }
-        return current;
-      });
     }
 
     loadInitialData();
   }, []);
 
-  // Automatically sync with Cloud Next.js API whenever authUser changes and every 15s
+  // Auto-sync with cloud on auth change and every 60 seconds
   useEffect(() => {
     if (!authUser) return;
     syncWithCloudServer(authUser);
-    const intervalId = setInterval(() => {
-      syncWithCloudServer(authUser);
-    }, 15000);
+    const intervalId = setInterval(() => syncWithCloudServer(authUser), 60000);
     return () => clearInterval(intervalId);
   }, [authUser]);
+
+  // Network online/offline detection
+  useEffect(() => {
+    const handleOnline = () => {
+      setSyncStatus((prev) => ({ ...prev, isOnline: true }));
+      if (window.electronAPI?.toggleOnlineStatus) {
+        window.electronAPI.toggleOnlineStatus(true);
+      }
+      if (authUser) syncWithCloudServer(authUser);
+    };
+    const handleOffline = () => {
+      setSyncStatus((prev) => ({ ...prev, isOnline: false, mongoDbConnectionStatus: 'offline' }));
+      if (window.electronAPI?.toggleOnlineStatus) {
+        window.electronAPI.toggleOnlineStatus(false);
+      }
+    };
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, [authUser]);
+
+  // Listen for background sync completions pushed from main process
+  useEffect(() => {
+    if (!window.electronAPI?.onSyncDataUpdated) return;
+    const unsubscribe = window.electronAPI.onSyncDataUpdated((data) => {
+      console.log('[App] Background sync data-updated event received:', data.syncedAt);
+      if (data.tables && data.tables.length > 0) setTables(data.tables);
+      if (data.menuItems && data.menuItems.length > 0) setMenuItems(data.menuItems);
+      setSyncStatus((prev) => ({
+        ...prev,
+        lastSyncedAt: data.syncedAt,
+        pendingQueueCount: 0,
+        mongoDbConnectionStatus: 'connected',
+      }));
+    });
+    return unsubscribe;
+  }, []);
 
   // Unique categories list
   const categories = Array.from(new Set(menuItems.map((item) => item.category)));
@@ -397,12 +400,16 @@ export function App() {
                   id: `t-${Date.now()}`,
                   status: 'available',
                 };
-                setTables((prev) => {
-                  const updated = [...prev, created];
-                  localStorage.setItem('desktop_tables', JSON.stringify(updated));
-                  if (window.electronAPI?.saveTables) window.electronAPI.saveTables(updated);
-                  return updated;
-                });
+                // IMPORTANT: Side effects (IPC) must NOT be inside setTables updater.
+                // React Strict Mode calls updater functions twice — putting IPC inside
+                // would cause every operation to fire twice.
+                const newTables = [...tables, created];
+                setTables(newTables);
+                if (window.electronAPI?.saveTables) {
+                  window.electronAPI.saveTables(newTables).then(() => {
+                    debouncedSync(authUser);
+                  });
+                }
               }}
               onBulkAddTables={(bulkTables) => {
                 const createdList: TableArea[] = bulkTables.map((t, idx) => ({
@@ -410,20 +417,22 @@ export function App() {
                   id: `t-${Date.now()}-${idx}`,
                   status: 'available',
                 }));
-                setTables((prev) => {
-                  const updated = [...prev, ...createdList];
-                  localStorage.setItem('desktop_tables', JSON.stringify(updated));
-                  if (window.electronAPI?.saveTables) window.electronAPI.saveTables(updated);
-                  return updated;
-                });
+                const newTables = [...tables, ...createdList];
+                setTables(newTables);
+                if (window.electronAPI?.saveTables) {
+                  window.electronAPI.saveTables(newTables).then(() => {
+                    debouncedSync(authUser);
+                  });
+                }
               }}
               onDeleteTable={(id) => {
-                setTables((prev) => {
-                  const updated = prev.filter((t) => t.id !== id);
-                  localStorage.setItem('desktop_tables', JSON.stringify(updated));
-                  if (window.electronAPI?.saveTables) window.electronAPI.saveTables(updated);
-                  return updated;
-                });
+                const newTables = tables.filter((t) => t.id !== id);
+                setTables(newTables);
+                if (window.electronAPI?.saveTables) {
+                  window.electronAPI.saveTables(newTables).then(() => {
+                    debouncedSync(authUser);
+                  });
+                }
               }}
             />
           )}

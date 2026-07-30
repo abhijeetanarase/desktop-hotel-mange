@@ -68,27 +68,34 @@ export const SalaryView: React.FC = () => {
     totalDeductions: number;
     netSalaryPayable: number;
   }>({
-    presentCount: 22,
-    halfDayCount: 2,
-    absentCount: 1,
-    paidLeaveCount: 1,
-    totalOvertimeHours: 12,
-    effectivePayableDays: 24,
-    earnedBaseSalary: 28000,
-    overtimeEarnings: 2400,
-    totalGrossSalary: 32900,
-    totalAdvancesTaken: 5000,
-    totalDeductions: 6200,
-    netSalaryPayable: 26700,
+    presentCount: 0,
+    halfDayCount: 0,
+    absentCount: 0,
+    paidLeaveCount: 0,
+    totalOvertimeHours: 0,
+    effectivePayableDays: 0,
+    earnedBaseSalary: 0,
+    overtimeEarnings: 0,
+    totalGrossSalary: 0,
+    totalAdvancesTaken: 0,
+    totalDeductions: 0,
+    netSalaryPayable: 0,
   });
 
   useEffect(() => {
     computeOfflineSalary();
   }, [selectedUser, selectedMonth]);
 
-  const computeOfflineSalary = () => {
+  const computeOfflineSalary = async () => {
     // 1. Get Config
-    let cfgs = offlineDb.getSalaryConfigs();
+    let cfgs: any[] = [];
+    if (window.electronAPI?.getSalaryConfigs) {
+      try {
+        cfgs = await window.electronAPI.getSalaryConfigs();
+      } catch (err) {
+        console.warn('IPC getSalaryConfigs error:', err);
+      }
+    }
     let userCfg = cfgs.find((c) => c.userId === selectedUser);
     if (!userCfg) {
       const selectedStaffObj = DEFAULT_STAFF.find((s) => s.id === selectedUser);
@@ -113,11 +120,25 @@ export const SalaryView: React.FC = () => {
     });
 
     // 2. Get Advances
-    const advList = offlineDb.getSalaryAdvances(selectedUser, selectedMonth);
+    let advList: any[] = [];
+    if (window.electronAPI?.getSalaryAdvances) {
+      try {
+        advList = await window.electronAPI.getSalaryAdvances(selectedUser, selectedMonth);
+      } catch (err) {
+        console.warn('IPC getSalaryAdvances error:', err);
+      }
+    }
     setAdvances(advList);
 
     // 3. Compute Attendance Stats
-    const allAtt = offlineDb.getAttendance();
+    let allAtt: any[] = [];
+    if (window.electronAPI?.getAttendance) {
+      try {
+        allAtt = await window.electronAPI.getAttendance();
+      } catch (err) {
+        console.warn('IPC getAttendance error:', err);
+      }
+    }
     const userMonthAtt = allAtt.filter(
       (a) => a.userId === selectedUser && a.date.startsWith(selectedMonth)
     );
@@ -137,15 +158,6 @@ export const SalaryView: React.FC = () => {
       if (a.overtimeHours) totalOvertimeHours += Number(a.overtimeHours);
     });
 
-    // Fallback default attendance simulation if no records logged yet for this month
-    if (userMonthAtt.length === 0) {
-      presentCount = 20;
-      halfDayCount = 2;
-      absentCount = 1;
-      paidLeaveCount = 1;
-      totalOvertimeHours = 10;
-    }
-
     const [yrStr, moStr] = selectedMonth.split('-');
     const totalDaysInMonth = new Date(parseInt(yrStr), parseInt(moStr), 0).getDate();
     const effectivePayableDays = presentCount + halfDayCount * 0.5 + paidLeaveCount;
@@ -155,7 +167,7 @@ export const SalaryView: React.FC = () => {
     const overtimeEarnings = Math.round(totalOvertimeHours * userCfg.overtimeRatePerHour);
     const totalGrossSalary = Math.round(earnedBaseSalary + overtimeEarnings + userCfg.allowances);
 
-    const totalAdvancesTaken = advList.reduce((sum, a) => sum + a.amount, 0);
+    const totalAdvancesTaken = advList.reduce((sum, a) => sum + (a.amount || 0), 0);
     const totalDeductions = Math.round(userCfg.fixedDeductions + totalAdvancesTaken);
     const netSalaryPayable = Math.max(0, totalGrossSalary - totalDeductions);
 
@@ -175,7 +187,7 @@ export const SalaryView: React.FC = () => {
     });
   };
 
-  const handleSaveConfig = (e: React.FormEvent) => {
+  const handleSaveConfig = async (e: React.FormEvent) => {
     e.preventDefault();
     const selectedStaffObj = DEFAULT_STAFF.find((s) => s.id === selectedUser);
     const updated: SalaryConfigRecord = {
@@ -189,23 +201,31 @@ export const SalaryView: React.FC = () => {
       fixedDeductions: configForm.fixedDeductions,
     };
 
-    offlineDb.saveSalaryConfig(updated);
+    if (window.electronAPI?.saveSalaryConfig) {
+      await window.electronAPI.saveSalaryConfig(updated);
+      window.electronAPI.triggerManualSync();
+    }
     setIsConfigModalOpen(false);
-    computeOfflineSalary();
+    await computeOfflineSalary();
   };
 
-  const handleRecordAdvance = (e: React.FormEvent) => {
+  const handleRecordAdvance = async (e: React.FormEvent) => {
     e.preventDefault();
-    offlineDb.addSalaryAdvance({
+    const advance = {
       userId: selectedUser,
       month: selectedMonth,
       amount: advanceForm.amount,
       reason: advanceForm.reason,
       date: new Date().toISOString(),
-    });
+    };
+
+    if (window.electronAPI?.addSalaryAdvance) {
+      await window.electronAPI.addSalaryAdvance(advance);
+      window.electronAPI.triggerManualSync();
+    }
 
     setIsAdvanceModalOpen(false);
-    computeOfflineSalary();
+    await computeOfflineSalary();
   };
 
   const currentStaffObj = DEFAULT_STAFF.find((s) => s.id === selectedUser);

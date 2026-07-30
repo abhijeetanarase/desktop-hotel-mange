@@ -28,13 +28,24 @@ export const AttendanceView: React.FC = () => {
     loadAttendanceForDate(selectedDate);
   }, [selectedDate]);
 
-  const loadAttendanceForDate = (dateStr: string) => {
-    let existingRecords: AttendanceRecord[] = [];
-    try {
-      existingRecords = offlineDb.getAttendance(dateStr);
-    } catch {
+  const loadAttendanceForDate = async (dateStr: string) => {
+    let existingRecords: any[] = [];
+    if (window.electronAPI?.getAttendance) {
+      try {
+        existingRecords = await window.electronAPI.getAttendance(dateStr);
+      } catch (err) {
+        console.warn('IPC getAttendance error:', err);
+      }
+    }
+    if (!existingRecords || existingRecords.length === 0) {
       const saved = localStorage.getItem(`desktop_att_${dateStr}`);
-      if (saved) existingRecords = JSON.parse(saved);
+      if (saved) {
+        try {
+          existingRecords = JSON.parse(saved);
+        } catch {
+          existingRecords = [];
+        }
+      }
     }
 
     const map: Record<string, AttendanceRecord> = {};
@@ -91,10 +102,13 @@ export const AttendanceView: React.FC = () => {
     });
   };
 
-  const handleSaveAttendance = () => {
+  const handleSaveAttendance = async () => {
     const records = Object.values(attendanceMap);
     try {
-      offlineDb.saveAttendance(records);
+      if (window.electronAPI?.saveAttendance) {
+        await window.electronAPI.saveAttendance(records);
+        window.electronAPI.triggerManualSync();
+      }
       localStorage.setItem(`desktop_att_${selectedDate}`, JSON.stringify(records));
       setSaveSuccessMsg(`Attendance saved to Offline SQLite & Outbox Queue for ${selectedDate}`);
       setTimeout(() => setSaveSuccessMsg(null), 4000);
