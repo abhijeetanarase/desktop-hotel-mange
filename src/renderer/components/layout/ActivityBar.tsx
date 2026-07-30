@@ -16,7 +16,9 @@ import {
   Sparkles,
   LogOut,
   CalendarCheck,
-  Banknote
+  Banknote,
+  Plus,
+  Utensils
 } from 'lucide-react';
 
 export type ActivityView = 'pos' | 'history' | 'hardware' | 'licensing' | 'sync' | 'tables' | 'theme' | 'attendance' | 'salary';
@@ -27,6 +29,8 @@ interface ActivityBarProps {
   pendingSyncCount: number;
   authUser?: { email: string; name: string; role: string; restaurantName: string } | null;
   onLogout?: () => void;
+  onOpenBulkTables?: () => void;
+  onOpenAddMenuItemModal?: () => void;
 }
 
 export const ActivityBar: React.FC<ActivityBarProps> = ({
@@ -35,6 +39,8 @@ export const ActivityBar: React.FC<ActivityBarProps> = ({
   pendingSyncCount,
   authUser,
   onLogout,
+  onOpenBulkTables,
+  onOpenAddMenuItemModal,
 }) => {
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
 
@@ -126,8 +132,35 @@ export const ActivityBar: React.FC<ActivityBarProps> = ({
               </div>
             </div>
 
-            {/* Menu Links */}
+            {/* Account Quick Action Options */}
             <div className="space-y-1 pt-1">
+              {/* Requirement 2: Add Multiple Table Option in Account Tab */}
+              <button
+                onClick={() => {
+                  if (onOpenBulkTables) onOpenBulkTables();
+                  else setActiveView('tables');
+                  setIsProfileMenuOpen(false);
+                }}
+                className="w-full text-left px-2.5 py-1.5 rounded bg-emerald-950/40 hover:bg-emerald-600 hover:text-white flex items-center gap-2 text-emerald-400 font-bold transition-colors group border border-emerald-800/40"
+              >
+                <Grid size={14} className="text-emerald-400 group-hover:text-white" />
+                <span>+ Add Multiple Tables (Bulk)</span>
+              </button>
+
+              {/* Requirement 1: Create Option for Add Menu Items */}
+              {onOpenAddMenuItemModal && (
+                <button
+                  onClick={() => {
+                    onOpenAddMenuItemModal();
+                    setIsProfileMenuOpen(false);
+                  }}
+                  className="w-full text-left px-2.5 py-1.5 rounded bg-vscode-input hover:bg-vscode-accent hover:text-white flex items-center gap-2 text-vscode-text font-semibold transition-colors group border border-vscode-border"
+                >
+                  <Utensils size={14} className="text-vscode-statusbar group-hover:text-white" />
+                  <span>+ Add New Menu Item</span>
+                </button>
+              )}
+
               <button
                 onClick={() => {
                   window.electronAPI?.openLoginPortal('http://localhost:3000/auth/login');

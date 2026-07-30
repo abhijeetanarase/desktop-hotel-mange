@@ -13,7 +13,21 @@ import { ThemeSettingsView, AppTheme, THEME_VARIABLES } from './components/theme
 import { AuthLockScreen } from './components/auth/AuthLockScreen';
 import { AttendanceView } from './components/attendance/AttendanceView';
 import { SalaryView } from './components/salary/SalaryView';
+import { AddMenuItemModal } from './components/pos/AddMenuItemModal';
 import { MenuItem, TableArea, Order, PrinterConfig, LicenseStatus, SyncStatus, OrderItem } from './types/electron';
+
+const DEFAULT_MENU_ITEMS: MenuItem[] = [
+  { id: 'm1', name: 'Paneer Butter Masala', category: 'Main Course', price: 280, isVegetarian: true, code: 'PBM' },
+  { id: 'm2', name: 'Dal Makhani', category: 'Main Course', price: 220, isVegetarian: true, code: 'DM' },
+  { id: 'm3', name: 'Butter Naan', category: 'Breads', price: 50, isVegetarian: true, code: 'BN' },
+  { id: 'm4', name: 'Garlic Naan', category: 'Breads', price: 65, isVegetarian: true, code: 'GN' },
+  { id: 'm5', name: 'Chicken Tikka Biryani', category: 'Rice & Biryani', price: 340, isVegetarian: false, code: 'CTB' },
+  { id: 'm6', name: 'Veg Dum Biryani', category: 'Rice & Biryani', price: 260, isVegetarian: true, code: 'VDB' },
+  { id: 'm7', name: 'Mango Lassi', category: 'Beverages', price: 90, isVegetarian: true, code: 'ML' },
+  { id: 'm8', name: 'Cold Coffee with Ice Cream', category: 'Beverages', price: 120, isVegetarian: true, code: 'CC' },
+  { id: 'm9', name: 'Gulab Jamun (2 pcs)', category: 'Desserts', price: 80, isVegetarian: true, code: 'GJ' },
+  { id: 'm10', name: 'Crispy Veg Starter', category: 'Starters', price: 190, isVegetarian: true, code: 'CVS' },
+];
 
 export function App() {
   // Desktop Authentication Lock State
@@ -45,10 +59,12 @@ export function App() {
   };
 
   const [activeView, setActiveView] = useState<ActivityView>('tables');
+  const [tableMode, setTableMode] = useState<'floormap' | 'bulk'>('floormap');
   const [currentTheme, setCurrentTheme] = useState<AppTheme>('vscode-high-contrast');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [selectedTable, setSelectedTable] = useState<string>('T-01');
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState<boolean>(false);
+  const [isAddMenuItemModalOpen, setIsAddMenuItemModalOpen] = useState<boolean>(false);
 
   // Dynamically Apply Theme CSS Variables to documentElement
   useEffect(() => {
@@ -68,7 +84,17 @@ export function App() {
   const [activeTabId, setActiveTabId] = useState<string>('tab-1');
 
   // Data states
-  const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
+  const [menuItems, setMenuItems] = useState<MenuItem[]>(() => {
+    try {
+      const saved = localStorage.getItem('desktop_menu_items');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch (e) {}
+    return DEFAULT_MENU_ITEMS;
+  });
+
   const [tables, setTables] = useState<TableArea[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
 
@@ -130,6 +156,7 @@ export function App() {
         }
         if (cloudData && Array.isArray(cloudData.menuItems) && cloudData.menuItems.length > 0) {
           setMenuItems(cloudData.menuItems);
+          localStorage.setItem('desktop_menu_items', JSON.stringify(cloudData.menuItems));
           if (window.electronAPI?.saveMenuItems) {
             await window.electronAPI.saveMenuItems(cloudData.menuItems);
           }
@@ -146,33 +173,59 @@ export function App() {
     }
   };
 
+  // Add Menu Item Handler
+  const handleAddMenuItem = (newItemData: Omit<MenuItem, 'id'>) => {
+    const createdItem: MenuItem = {
+      ...newItemData,
+      id: `m-${Date.now()}`,
+    };
+    setMenuItems((prev) => {
+      const updated = [...prev, createdItem];
+      localStorage.setItem('desktop_menu_items', JSON.stringify(updated));
+      if (window.electronAPI?.saveMenuItems) {
+        window.electronAPI.saveMenuItems(updated);
+      }
+      return updated;
+    });
+  };
+
   // Load Data on Startup & Sync Tables from Cloud API with Offline Persistence
   useEffect(() => {
     async function loadInitialData() {
-      // 1. Load offline cached tables immediately from localStorage
+      // 1. Load offline cached tables & menu items from localStorage
       try {
         const cachedTables = localStorage.getItem('desktop_tables');
         if (cachedTables) {
           const loadedTables = JSON.parse(cachedTables);
           if (loadedTables.length > 0) setTables(loadedTables);
         }
+
+        const cachedMenuItems = localStorage.getItem('desktop_menu_items');
+        if (cachedMenuItems) {
+          const loadedMenuItems = JSON.parse(cachedMenuItems);
+          if (loadedMenuItems.length > 0) setMenuItems(loadedMenuItems);
+        }
       } catch (e) {
-        console.warn('Failed to parse cached offline tables:', e);
+        console.warn('Failed to parse cached offline data:', e);
       }
 
       // 2. Check if we have electron bridge
       if (window.electronAPI) {
         try {
-          const [tbls, ords, pConfig, lStatus, sStatus] = await Promise.all([
+          const [tbls, ords, pConfig, lStatus, sStatus, mItems] = await Promise.all([
             window.electronAPI.getTables(),
             window.electronAPI.getOrders(),
             window.electronAPI.getPrinterConfig(),
             window.electronAPI.getLicenseStatus(),
             window.electronAPI.getSyncStatus(),
+            window.electronAPI.getMenuItems(),
           ]);
 
           if (tbls && tbls.length > 0) {
             setTables(tbls);
+          }
+          if (mItems && mItems.length > 0) {
+            setMenuItems(mItems);
           }
           setOrders(ords);
           setPrinterConfig(pConfig);
@@ -313,6 +366,11 @@ export function App() {
     return { success: true, message: 'Mock License Key Activated' };
   };
 
+  const handleOpenBulkTables = () => {
+    setActiveView('tables');
+    setTableMode('bulk');
+  };
+
   return (
     <div className="flex flex-col h-screen w-screen bg-vscode-editor text-vscode-text overflow-hidden select-none relative">
       {/* Authentication Lock Gate */}
@@ -325,10 +383,15 @@ export function App() {
         {/* Activity Bar (Far Left) */}
         <ActivityBar
           activeView={activeView}
-          setActiveView={setActiveView}
+          setActiveView={(view) => {
+            setActiveView(view);
+            if (view === 'tables') setTableMode('floormap');
+          }}
           pendingSyncCount={syncStatus.pendingQueueCount}
           authUser={authUser}
           onLogout={handleLogout}
+          onOpenBulkTables={handleOpenBulkTables}
+          onOpenAddMenuItemModal={() => setIsAddMenuItemModalOpen(true)}
         />
 
         {/* Sidebar Explorer (Collapsible) */}
@@ -352,6 +415,8 @@ export function App() {
             }}
             heldBillsCount={1}
             openCommandPalette={() => setIsCommandPaletteOpen(true)}
+            onOpenAddMenuItemModal={() => setIsAddMenuItemModalOpen(true)}
+            onOpenBulkTables={handleOpenBulkTables}
           />
         )}
 
@@ -366,15 +431,18 @@ export function App() {
               onNewTab={handleNewTab}
               menuItems={menuItems}
               selectedCategory={selectedCategory}
+              onSelectCategory={setSelectedCategory}
               onPrintReceipt={handlePrintReceipt}
               onHoldBill={handleHoldBill}
               authUser={authUser}
+              onOpenAddMenuItemModal={() => setIsAddMenuItemModalOpen(true)}
             />
           )}
 
           {activeView === 'tables' && (
             <TablesFloorMapView
               tables={tables}
+              initialMode={tableMode}
               onOpenTableBill={(tableName) => {
                 setSelectedTable(tableName);
                 setActiveView('pos');
@@ -484,6 +552,14 @@ export function App() {
           else if (action === 'view_license') setActiveView('licensing');
           else if (action === 'view_theme') setActiveView('theme');
         }}
+      />
+
+      {/* Add New Menu Item Modal */}
+      <AddMenuItemModal
+        isOpen={isAddMenuItemModalOpen}
+        onClose={() => setIsAddMenuItemModalOpen(false)}
+        onAddMenuItem={handleAddMenuItem}
+        existingCategories={categories}
       />
 
       {/* IDE Status Bar (Bottom) */}

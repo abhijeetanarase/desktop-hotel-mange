@@ -23,9 +23,11 @@ interface BillingTabProps {
   tabTitle: string;
   menuItems: MenuItem[];
   selectedCategory: string;
+  onSelectCategory?: (cat: string) => void;
   selectedTable?: string;
   onPrintReceipt: (order: Order) => void;
   onHoldBill: (items: OrderItem[], table?: string, customer?: string, notes?: string) => void;
+  onOpenAddMenuItemModal?: () => void;
 }
 
 export const BillingTab: React.FC<BillingTabProps> = ({
@@ -33,9 +35,11 @@ export const BillingTab: React.FC<BillingTabProps> = ({
   tabTitle,
   menuItems,
   selectedCategory,
+  onSelectCategory,
   selectedTable,
   onPrintReceipt,
   onHoldBill,
+  onOpenAddMenuItemModal,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [cartItems, setCartItems] = useState<OrderItem[]>([]);
@@ -149,58 +153,116 @@ export const BillingTab: React.FC<BillingTabProps> = ({
       {/* LEFT: MENU ITEMS GRID & SEARCH */}
       <div className="flex-1 flex flex-col border-r border-vscode-border">
         {/* Search & Filter Header */}
-        <div className="p-3 border-b border-vscode-border flex items-center gap-3 bg-vscode-sidebar">
-          <div className="relative flex-1">
-            <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-vscode-muted" />
-            <input
-              type="text"
-              placeholder="Search items by name or code (e.g. 'PBM', 'Biryani')..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-vscode-input text-vscode-text pl-9 pr-4 py-1.5 rounded border border-vscode-border focus:outline-none focus:border-vscode-statusbar text-xs"
-            />
+        <div className="p-3 border-b border-vscode-border flex flex-col gap-2 bg-vscode-sidebar">
+          <div className="flex items-center gap-3">
+            <div className="relative flex-1">
+              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-vscode-muted" />
+              <input
+                type="text"
+                placeholder="Search items by name or code (e.g. 'PBM', 'Biryani')..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full bg-vscode-input text-vscode-text pl-9 pr-4 py-1.5 rounded border border-vscode-border focus:outline-none focus:border-vscode-statusbar text-xs"
+              />
+            </div>
+
+            {onOpenAddMenuItemModal && (
+              <button
+                onClick={onOpenAddMenuItemModal}
+                className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs px-3 py-1.5 rounded font-bold flex items-center gap-1.5 shadow-md transition-all whitespace-nowrap"
+                title="Add New Menu Item"
+              >
+                <Plus size={14} />
+                <span>+ Add Menu Item</span>
+              </button>
+            )}
+
+            <div className="text-xs text-vscode-muted flex items-center gap-1.5">
+              <span>Table:</span>
+              <span className="bg-vscode-accent text-white px-2 py-0.5 rounded font-mono font-bold">
+                {selectedTable || 'Takeaway'}
+              </span>
+            </div>
           </div>
-          <div className="text-xs text-vscode-muted flex items-center gap-2">
-            <span>Table:</span>
-            <span className="bg-vscode-accent text-white px-2 py-0.5 rounded font-mono font-bold">
-              {selectedTable || 'Takeaway'}
-            </span>
-          </div>
+
+          {/* Category Quick Selector Pills inside Billing Tab */}
+          {onSelectCategory && (
+            <div className="flex items-center gap-1 overflow-x-auto pt-1 pb-0.5 border-t border-vscode-border/50 text-[11px]">
+              {['All', ...Array.from(new Set(menuItems.map((i) => i.category)))].map((cat) => (
+                <button
+                  key={cat}
+                  onClick={() => onSelectCategory(cat)}
+                  className={`px-2.5 py-0.5 rounded-full whitespace-nowrap font-medium transition-colors ${
+                    selectedCategory === cat
+                      ? 'bg-vscode-statusbar text-white font-bold shadow-sm'
+                      : 'bg-vscode-input text-vscode-muted hover:text-vscode-text border border-vscode-border'
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Menu Grid */}
-        <div className="flex-1 overflow-y-auto p-4 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
-          {filteredMenuItems.map((item) => (
-            <div
-              key={item.id}
-              onClick={() => addToCart(item)}
-              className="bg-vscode-sidebar hover:bg-vscode-hover border border-vscode-border hover:border-vscode-statusbar rounded-lg p-3 flex flex-col justify-between cursor-pointer transition-all hover:scale-[1.02] shadow-sm group"
-            >
+        <div className="flex-1 overflow-y-auto p-4">
+          {filteredMenuItems.length === 0 ? (
+            <div className="h-64 flex flex-col items-center justify-center text-center space-y-3 text-vscode-muted">
+              <Utensils size={40} className="opacity-30" />
               <div>
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-vscode-input text-vscode-muted border border-vscode-border">
-                    {item.code}
-                  </span>
-                  <span
-                    className={`w-2.5 h-2.5 rounded-full border ${
-                      item.isVegetarian ? 'border-emerald-500 bg-emerald-500/20' : 'border-red-500 bg-red-500/20'
-                    }`}
-                  />
-                </div>
-                <h4 className="font-semibold text-xs text-vscode-text group-hover:text-vscode-statusbar transition-colors line-clamp-1">
-                  {item.name}
-                </h4>
-                <p className="text-[11px] text-vscode-muted mt-0.5">{item.category}</p>
+                <h4 className="font-semibold text-vscode-text text-sm">No Menu Items Found</h4>
+                <p className="text-xs text-vscode-muted">
+                  {searchQuery
+                    ? `No menu items matching "${searchQuery}"`
+                    : `No items registered under category "${selectedCategory}"`}
+                </p>
               </div>
-
-              <div className="flex items-center justify-between mt-3 pt-2 border-t border-vscode-border">
-                <span className="text-sm font-bold text-emerald-600 font-mono">₹{item.price}</span>
-                <button className="bg-vscode-accent group-hover:bg-vscode-statusbar text-white p-1 rounded transition-colors shadow-sm">
-                  <Plus size={14} />
+              {onOpenAddMenuItemModal && (
+                <button
+                  onClick={onOpenAddMenuItemModal}
+                  className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs px-4 py-2 rounded-lg font-bold flex items-center gap-1.5 shadow-md transition-all"
+                >
+                  <Plus size={15} />
+                  <span>Create First Menu Item</span>
                 </button>
-              </div>
+              )}
             </div>
-          ))}
+          ) : (
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+              {filteredMenuItems.map((item) => (
+                <div
+                  key={item.id}
+                  onClick={() => addToCart(item)}
+                  className="bg-vscode-sidebar hover:bg-vscode-hover border border-vscode-border hover:border-vscode-statusbar rounded-lg p-3 flex flex-col justify-between cursor-pointer transition-all hover:scale-[1.02] shadow-sm group"
+                >
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-vscode-input text-vscode-muted border border-vscode-border">
+                        {item.code}
+                      </span>
+                      <span
+                        className={`w-2.5 h-2.5 rounded-full border ${
+                          item.isVegetarian ? 'border-emerald-500 bg-emerald-500/20' : 'border-red-500 bg-red-500/20'
+                        }`}
+                      />
+                    </div>
+                    <h4 className="font-semibold text-xs text-vscode-text group-hover:text-vscode-statusbar transition-colors line-clamp-1">
+                      {item.name}
+                    </h4>
+                    <p className="text-[11px] text-vscode-muted mt-0.5">{item.category}</p>
+                  </div>
+
+                  <div className="flex items-center justify-between mt-3 pt-2 border-t border-vscode-border">
+                    <span className="text-sm font-bold text-emerald-600 font-mono">₹{item.price}</span>
+                    <button className="bg-vscode-accent group-hover:bg-vscode-statusbar text-white p-1 rounded transition-colors shadow-sm">
+                      <Plus size={14} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 

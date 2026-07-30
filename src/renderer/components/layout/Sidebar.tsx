@@ -6,7 +6,8 @@ import {
   Grid, 
   Clock, 
   UtensilsCrossed,
-  Sparkles
+  Sparkles,
+  Plus
 } from 'lucide-react';
 import { MenuItem, TableArea } from '../../types/electron';
 
@@ -19,6 +20,8 @@ interface SidebarProps {
   onSelectTable: (tableNo: string) => void;
   heldBillsCount: number;
   openCommandPalette: () => void;
+  onOpenAddMenuItemModal?: () => void;
+  onOpenBulkTables?: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -30,6 +33,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectTable,
   heldBillsCount,
   openCommandPalette,
+  onOpenAddMenuItemModal,
+  onOpenBulkTables,
 }) => {
   const [categoriesOpen, setCategoriesOpen] = useState(true);
   const [tablesOpen, setTablesOpen] = useState(true);
@@ -53,13 +58,28 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <div className="flex-1 overflow-y-auto py-2">
         {/* CATEGORIES SECTION */}
         <div className="mb-2">
-          <div
-            onClick={() => setCategoriesOpen(!categoriesOpen)}
-            className="flex items-center gap-1.5 px-3 py-1 text-vscode-text font-semibold cursor-pointer hover:bg-vscode-hover"
-          >
-            {categoriesOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-            <Layers size={13} className="text-vscode-statusbar" />
-            <span className="uppercase tracking-wider text-[10px]">MENU CATEGORIES</span>
+          <div className="flex items-center justify-between px-3 py-1 hover:bg-vscode-hover group">
+            <div
+              onClick={() => setCategoriesOpen(!categoriesOpen)}
+              className="flex items-center gap-1.5 text-vscode-text font-semibold cursor-pointer flex-1"
+            >
+              {categoriesOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+              <Layers size={13} className="text-vscode-statusbar" />
+              <span className="uppercase tracking-wider text-[10px]">MENU CATEGORIES</span>
+            </div>
+
+            {onOpenAddMenuItemModal && (
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenAddMenuItemModal();
+                }}
+                title="Add New Menu Item"
+                className="p-1 rounded text-vscode-muted hover:text-white hover:bg-vscode-accent transition-colors"
+              >
+                <Plus size={13} />
+              </button>
+            )}
           </div>
 
           {categoriesOpen && (
@@ -90,19 +110,44 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <span>{cat}</span>
                 </button>
               ))}
+
+              {onOpenAddMenuItemModal && (
+                <button
+                  onClick={onOpenAddMenuItemModal}
+                  className="w-full text-left px-3 py-1 rounded flex items-center gap-2 text-emerald-500 hover:text-emerald-400 hover:bg-emerald-950/40 transition-colors text-[11px] font-bold mt-1"
+                >
+                  <Plus size={12} />
+                  <span>+ Add New Item</span>
+                </button>
+              )}
             </div>
           )}
         </div>
 
         {/* TABLES SECTION */}
         <div className="mb-2">
-          <div
-            onClick={() => setTablesOpen(!tablesOpen)}
-            className="flex items-center gap-1.5 px-3 py-1 text-vscode-text font-semibold cursor-pointer hover:bg-vscode-hover"
-          >
-            {tablesOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-            <Grid size={13} className="text-vscode-statusbar" />
-            <span className="uppercase tracking-wider text-[10px]">TABLE FLOOR MAP</span>
+          <div className="flex items-center justify-between px-3 py-1 hover:bg-vscode-hover group">
+            <div
+              onClick={() => setTablesOpen(!tablesOpen)}
+              className="flex items-center gap-1.5 text-vscode-text font-semibold cursor-pointer flex-1"
+            >
+              {tablesOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+              <Grid size={13} className="text-vscode-statusbar" />
+              <span className="uppercase tracking-wider text-[10px]">TABLE FLOOR MAP</span>
+            </div>
+
+            {onOpenBulkTables && (
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenBulkTables();
+                }}
+                title="Add Multiple Tables (Bulk Generator)"
+                className="p-1 rounded text-vscode-muted hover:text-white hover:bg-vscode-accent transition-colors flex items-center gap-0.5 text-[10px]"
+              >
+                <Plus size={13} />
+              </button>
+            )}
           </div>
 
           {tablesOpen && (
