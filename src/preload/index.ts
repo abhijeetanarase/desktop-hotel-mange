@@ -37,12 +37,23 @@ export const electronAPI = {
   saveMenuItems: (items: any) => invokeWithLogging('db:saveMenuItems', items),
   getTables: () => invokeWithLogging('db:getTables'),
   saveTables: (tables: any) => invokeWithLogging('db:saveTables', tables),
+  bulkAddTables: (tables: any[]) => invokeWithLogging('db:bulkAddTables', tables),
+  deleteTable: (id: string) => invokeWithLogging('db:deleteTable', id),
+  bulkDeleteTables: (ids: string[]) => invokeWithLogging('db:bulkDeleteTables', ids),
+  updateTable: (args: { id: string; data: any }) => invokeWithLogging('db:updateTable', args),
+  updateTableStatus: (id: string, status: string) => invokeWithLogging('db:updateTableStatus', id, status),
   getOrders: () => invokeWithLogging('db:getOrders'),
   createOrder: (order: any) => invokeWithLogging('db:createOrder', order),
+  updateOrder: (id: string, order: any) => invokeWithLogging('db:updateOrder', id, order),
+  settleOrder: (id: string, billingData: any) => invokeWithLogging('db:settleOrder', id, billingData),
 
   // ── Cloud pull writes (NOT queued — prevents outbox loop) ─────────────────
   saveTablesFromCloud: (tables: any) => invokeWithLogging('db:saveTablesFromCloud', tables),
   saveMenuItemsFromCloud: (items: any) => invokeWithLogging('db:saveMenuItemsFromCloud', items),
+  createOrderFromCloud: (order: any) => invokeWithLogging('db:createOrderFromCloud', order),
+  saveAttendanceFromCloud: (records: any[]) => invokeWithLogging('db:saveAttendanceFromCloud', records),
+  saveSalaryConfigFromCloud: (config: any) => invokeWithLogging('db:saveSalaryConfigFromCloud', config),
+  addSalaryAdvanceFromCloud: (advance: any) => invokeWithLogging('db:addSalaryAdvanceFromCloud', advance),
 
   // ── Attendance & Salary ───────────────────────────────────────────────────
   getAttendance: (date?: string) => invokeWithLogging('db:getAttendance', date),
@@ -69,6 +80,8 @@ export const electronAPI = {
   triggerManualSync: () => invokeWithLogging('sync:trigger'),
   setSyncAuthToken: (token: string, email?: string) =>
     invokeWithLogging('sync:setAuthToken', token, email),
+  pushDirect: (payload: any) => invokeWithLogging('sync:pushDirect', payload),
+  deleteTableDirect: (id: string) => invokeWithLogging('sync:deleteTableDirect', id),
 
   // ── Main-process → Renderer push events ───────────────────────────────────
   /**

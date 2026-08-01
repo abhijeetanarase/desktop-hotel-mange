@@ -4,7 +4,24 @@
  */
 
 import net from 'net';
-import { Order } from '../db/database';
+export interface OrderItem {
+  name: string;
+  quantity: number;
+  price: number;
+}
+
+export interface Order {
+  id: string;
+  createdAt: string;
+  tableNumber?: string;
+  customerName?: string;
+  items: OrderItem[];
+  subtotal: number;
+  tax: number;
+  discount: number;
+  total: number;
+  paymentMethod?: string;
+}
 
 export interface PrinterConfig {
   connectionType: 'wifi' | 'usb' | 'bluetooth';
@@ -67,7 +84,7 @@ export class PrinterService {
     text += divider;
 
     // Line Items
-    order.items.forEach((item) => {
+    order.items.forEach((item: OrderItem) => {
       const name = item.name.length > 20 ? item.name.substring(0, 18) + '..' : item.name.padEnd(20, ' ');
       const qty = item.quantity.toString().padStart(4, ' ');
       const price = (item.price * item.quantity).toFixed(2).padStart(8, ' ');
@@ -86,7 +103,7 @@ export class PrinterService {
     text += '\x1B\x45\x01'; // Bold ON
     text += `TOTAL AMOUNT: ₹${order.total.toFixed(2)}\n`;
     text += '\x1B\x45\x00'; // Bold OFF
-    text += `Payment Mode: ${order.paymentMethod.toUpperCase()}\n`;
+    text += `Payment Mode: ${(order.paymentMethod || 'CASH').toUpperCase()}\n`;
 
     // Footer Center
     text += '\x1B\x61\x01\n';

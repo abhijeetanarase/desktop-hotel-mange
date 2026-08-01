@@ -1,6 +1,38 @@
 import React, { useState, useEffect } from 'react';
 import { Banknote, Calculator, Settings, Plus, Printer, Calendar, User, TrendingUp, DollarSign, Wallet, ArrowDown, ArrowUp } from 'lucide-react';
-import { offlineDb, AttendanceRecord, SalaryConfigRecord, SalaryAdvanceRecord } from '../../../main/db/database';
+export interface AttendanceRecord {
+  id?: string;
+  userId: string;
+  date: string;
+  status: 'present' | 'absent' | 'half-day' | 'leave';
+  checkIn?: string;
+  checkOut?: string;
+  overtimeHours?: number;
+  notes?: string;
+}
+
+export interface SalaryConfigRecord {
+  id?: string;
+  userId: string;
+  userName?: string;
+  baseSalary: number;
+  dailyRate: number;
+  hourlyRate?: number;
+  overtimeRatePerHour: number;
+  allowances: number;
+  deductions?: number;
+  fixedDeductions?: number;
+  salaryType: 'monthly' | 'daily' | 'hourly';
+}
+
+export interface SalaryAdvanceRecord {
+  id?: string;
+  userId: string;
+  date: string;
+  amount: number;
+  month: string;
+  notes?: string;
+}
 
 interface StaffUser {
   id: string;

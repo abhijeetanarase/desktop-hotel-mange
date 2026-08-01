@@ -61,7 +61,7 @@ export function App() {
   const [activeView, setActiveView] = useState<ActivityView>('tables');
   const [tableMode, setTableMode] = useState<'floormap' | 'bulk'>('floormap');
   const [currentTheme, setCurrentTheme] = useState<AppTheme>('vscode-high-contrast');
-  const [selectedCategory, setSelectedCategory] = useState<string>('All');
+  const [selectedCategory, setSelectedCategory] = useState<string>('');
   const [selectedTable, setSelectedTable] = useState<string>('');
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState<boolean>(false);
   const [isAddMenuItemModalOpen, setIsAddMenuItemModalOpen] = useState<boolean>(false);
@@ -78,7 +78,7 @@ export function App() {
 
   // Workbench Tabs state
   const [tabs, setTabs] = useState<TabItem[]>([
-    { id: 'tab-1', title: 'Billing Tab #1', selectedTable: 'Takeaway' },
+    { id: 'tab-1', title: 'Quick Bill #1', selectedTable: 'Takeaway' },
   ]);
   const [activeTabId, setActiveTabId] = useState<string>('tab-1');
 
@@ -96,6 +96,8 @@ export function App() {
 
   const [tables, setTables] = useState<TableArea[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [initialDataLoaded, setInitialDataLoaded] = useState(false);
+  const [isInitialLoadComplete, setIsInitialLoadComplete] = useState(false);
 
   // System states
   const [printerConfig, setPrinterConfig] = useState<PrinterConfig>({
@@ -163,7 +165,15 @@ export function App() {
     // and sends updated tables/menus via 'sync:data-updated' event.
     if (window.electronAPI?.triggerManualSync) {
       await window.electronAPI.triggerManualSync();
-      const updatedStatus = await window.electronAPI.getSyncStatus();
+      const [tbls, menus, ords, updatedStatus] = await Promise.all([
+        window.electronAPI.getTables(),
+        window.electronAPI.getMenuItems(),
+        window.electronAPI.getOrders(),
+        window.electronAPI.getSyncStatus(),
+      ]);
+      if (tbls && tbls.length > 0) setTables(tbls);
+      if (menus && menus.length > 0) setMenuItems(menus);
+      setOrders(ords);
       setSyncStatus(updatedStatus);
     } else {
       // Fallback for direct fetch when Electron IPC bridge is unavailable
@@ -261,21 +271,53 @@ export function App() {
           setSyncStatus(sStatus);
 
           console.log('[App] Loaded from local DB — tables:', tbls?.length, 'menus:', menus?.length, 'orders:', ords?.length);
+          console.log('[App] Loaded orders details:', (ords || []).slice(0, 10).map(o => `ID:${o.id}, Table:${o.tableNumber}, Status:${o.status}`));
+          if (tbls && tbls.length > 0 && ords && ords.length > 0) {
+            setIsInitialLoadComplete(true);
+          }
         } catch (e) {
           console.error('[App] Error loading initial data from electronAPI:', e);
+        } finally {
+          setInitialDataLoaded(true);
         }
+      } else {
+        setInitialDataLoaded(true);
+        setIsInitialLoadComplete(true);
       }
     }
 
     loadInitialData();
   }, []);
 
-  // Auto-sync with cloud on auth change and every 60 seconds
+  // Synchronize open bills in the tab header with occupied tables on startup
+  const isInitialTabsSyncRef = useRef(false);
+  useEffect(() => {
+    if (isInitialLoadComplete && tables.length > 0 && !isInitialTabsSyncRef.current) {
+      isInitialTabsSyncRef.current = true;
+      const occupiedTables = tables.filter((t) => t.status === 'occupied');
+      if (occupiedTables.length > 0) {
+        const restoredTabs: TabItem[] = occupiedTables.map((t) => {
+          const pendingOrder = orders.find((o) => o.tableNumber === t.name && (o.status === 'pending' || o.status === 'open'));
+          return {
+            id: `tab-occupied-${t.id}`,
+            title: `Bill (${t.name})`,
+            selectedTable: t.name,
+            initialPendingOrder: pendingOrder,
+          };
+        });
+        // Append a default takeaway tab
+        restoredTabs.push({ id: 'tab-default', title: 'Quick Bill #1', selectedTable: 'Takeaway' });
+        setTabs(restoredTabs);
+        setActiveTabId(restoredTabs[0].id);
+        setSelectedTable(restoredTabs[0].selectedTable || 'Takeaway');
+      }
+    }
+  }, [isInitialLoadComplete, tables, orders]);
+
+  // Fetch initial data from cloud on auth change
   useEffect(() => {
     if (!authUser) return;
     syncWithCloudServer(authUser);
-    const intervalId = setInterval(() => syncWithCloudServer(authUser), 60000);
-    return () => clearInterval(intervalId);
   }, [authUser]);
 
   // Network online/offline detection
@@ -321,6 +363,12 @@ export function App() {
   // Unique categories list
   const categories = Array.from(new Set(menuItems.map((item) => item.category)));
 
+  useEffect(() => {
+    if (categories.length > 0 && (selectedCategory === '' || selectedCategory === 'All' || !categories.includes(selectedCategory))) {
+      setSelectedCategory(categories[0]);
+    }
+  }, [categories, selectedCategory]);
+
   // Handlers for Workbench Tabs
   const handleNewTab = () => {
     const newId = `tab-${Date.now()}`;
@@ -342,12 +390,71 @@ export function App() {
     }
   };
 
+  const handleSelectTakeaway = (order: Order) => {
+    setSelectedTable('Takeaway');
+    setActiveView('pos');
+    const tabId = `tab-takeaway-${order.id}`;
+    const existing = tabs.find((t) => t.id === tabId);
+    if (existing) {
+      setActiveTabId(existing.id);
+    } else {
+      setTabs((prev) => [
+        {
+          id: tabId,
+          title: `Quick Bill (#${order.id.slice(-4).toUpperCase()})`,
+          selectedTable: 'Takeaway',
+          initialPendingOrder: order,
+        },
+        ...prev,
+      ]);
+      setActiveTabId(tabId);
+    }
+  };
+
+  // ─── Table Status Helper ────────────────────────────────────────────────
+  /**
+   * Update a table's status both in React state and in the persistent DB.
+   * Accepts table name OR id — looks up the table if a name is given.
+   */
+  const handleUpdateTableStatus = async (
+    tableIdentifier: string,
+    status: TableArea['status']
+  ) => {
+    setTables((prev) => {
+      const updated = prev.map((t) =>
+        t.id === tableIdentifier || t.name === tableIdentifier
+          ? { ...t, status }
+          : t
+      );
+      // Persist to DB
+      const target = updated.find(
+        (t) => t.id === tableIdentifier || t.name === tableIdentifier
+      );
+      if (target && window.electronAPI?.updateTableStatus) {
+        window.electronAPI.updateTableStatus(target.id, status).catch(console.warn);
+      }
+      return updated;
+    });
+  };
+
   const handlePrintReceipt = async (order: Order) => {
-    setOrders((prev) => [order, ...prev]);
+    setOrders((prev) => {
+      // Remove any pending order for this table or this order ID, then add the paid order
+      const filtered = prev.filter(
+        (o) =>
+          o.id !== order.id &&
+          !(o.tableNumber === order.tableNumber && (o.status === 'pending' || o.status === 'open'))
+      );
+      return [order, ...filtered];
+    });
+
+    // Mark the table as dirty after bill is paid
+    if (order.tableNumber) {
+      await handleUpdateTableStatus(order.tableNumber, 'dirty');
+    }
     if (window.electronAPI) {
       const res = await window.electronAPI.printReceipt(order);
       console.log('Printer result:', res);
-      // Refresh sync status
       const updatedSync = await window.electronAPI.getSyncStatus();
       setSyncStatus(updatedSync);
     }
@@ -369,8 +476,81 @@ export function App() {
     return kotData;
   };
 
-  const handleHoldBill = (items: OrderItem[], table?: string, customer?: string, notes?: string) => {
-    handlePrintKOT(items, table, customer, notes);
+  const handleHoldBill = async (items: OrderItem[], table?: string, customer?: string, notes?: string, orderId?: string) => {
+    // 1. Only print items that have not yet been sent to the kitchen
+    const unsentItems = items.filter(i => !i.sentToKitchen);
+    if (unsentItems.length > 0) {
+      await handlePrintKOT(unsentItems, table, customer, notes);
+    }
+
+    // 2. Auto-mark table as occupied
+    if (table && table !== 'Takeaway') {
+      await handleUpdateTableStatus(table, 'occupied');
+    }
+
+    // 3. Save or update the pending order in the database
+    if (items.length > 0) {
+      const existingPending = orderId 
+        ? orders.find((o) => o.id === orderId)
+        : (table && table !== 'Takeaway'
+            ? orders.find((o) => o.tableNumber === table && (o.status === 'pending' || o.status === 'open'))
+            : undefined);
+      
+      const subtotal = items.reduce((acc, i) => acc + i.price * i.quantity, 0);
+      const tax = subtotal * 0.05;
+      
+      // All items being saved/updated are now marked as sent to kitchen
+      const markedItems = items.map(i => ({ ...i, sentToKitchen: true }));
+      const orderPayload = {
+        tableNumber: table || 'Takeaway',
+        customerName: customer || 'Walk-in Guest',
+        customerPhone: '',
+        items: markedItems,
+        subtotal,
+        tax,
+        discount: 0,
+        total: Math.round(subtotal + tax),
+        paymentMethod: 'cash' as const,
+        status: 'pending' as const,
+      };
+
+      if (window.electronAPI) {
+        try {
+          let raw: any;
+          if (existingPending && existingPending.id && /^[0-9a-fA-F]{24}$/.test(existingPending.id)) {
+            raw = await window.electronAPI.updateOrder(existingPending.id, orderPayload);
+          } else {
+            raw = await window.electronAPI.createOrder(orderPayload);
+          }
+
+          const saved: Order = {
+            ...orderPayload,
+            id: raw?._id || raw?.id || existingPending?.id || `PEND-${Date.now()}`,
+            createdAt: raw?.createdAt || new Date().toISOString(),
+            synced: raw?.synced ?? false,
+          };
+
+          setOrders((prev) => {
+            // Replace the existing one in state or prepend
+            const filtered = prev.filter((o) => o.id !== saved.id);
+            return [saved, ...filtered];
+          });
+        } catch (err) {
+          console.error('[App] Failed to save/update order:', err);
+        }
+      } else {
+        const localPending = {
+          ...orderPayload,
+          id: existingPending?.id || `PEND-${Date.now()}`,
+          createdAt: new Date().toISOString(),
+          synced: false,
+        };
+        setOrders((prev) => {
+          const filtered = prev.filter((o) => o.id !== localPending.id);
+          return [localPending, ...filtered];
+        });
+      }
+    }
   };
 
   const handleToggleOnline = async () => {
@@ -387,8 +567,14 @@ export function App() {
       const res = await window.electronAPI.triggerManualSync();
       const updatedSync = await window.electronAPI.getSyncStatus();
       setSyncStatus(updatedSync);
-      const ords = await window.electronAPI.getOrders();
+      const [tbls, ords] = await Promise.all([
+        window.electronAPI.getTables(),
+        window.electronAPI.getOrders(),
+      ]);
+      if (tbls && tbls.length > 0) setTables(tbls);
       setOrders(ords);
+      console.log('[App] Manual sync orders details:', (ords || []).slice(0, 10).map(o => `ID:${o.id}, Table:${o.tableNumber}, Status:${o.status}`));
+      setIsInitialLoadComplete(true);
       return res;
     }
     return { success: true, syncedCount: 1, message: 'Mock Sync Triggered' };
@@ -450,19 +636,52 @@ export function App() {
             selectedTable={selectedTable}
             onSelectTable={(tableNo) => {
               setSelectedTable(tableNo);
-              // Update active tab title
-              setTabs((prev) =>
-                prev.map((t) =>
-                  t.id === activeTabId
-                    ? { ...t, title: `Bill (${tableNo})`, selectedTable: tableNo }
-                    : t
-                )
-              );
+              if (tableNo === 'Takeaway') {
+                const takeawayNums = tabs
+                  .filter((t) => t.selectedTable === 'Takeaway')
+                  .map((t) => {
+                    const match = t.title.match(/#(\d+)/);
+                    return match ? parseInt(match[1], 10) : 1;
+                  });
+                const nextNum = takeawayNums.length > 0 ? Math.max(...takeawayNums) + 1 : 1;
+                const newId = `tab-takeaway-${Date.now()}`;
+                setTabs((prev) => [
+                  { 
+                    id: newId, 
+                    title: `Quick Bill #${nextNum}`, 
+                    selectedTable: 'Takeaway',
+                  },
+                  ...prev,
+                ]);
+                setActiveTabId(newId);
+              } else {
+                // Open new or select tab with this table (do not overwrite active tab)
+                const existing = tabs.find((t) => t.selectedTable === tableNo);
+                if (existing) {
+                  setActiveTabId(existing.id);
+                } else {
+                  const newId = `tab-${Date.now()}`;
+                  const pendingOrder = orders.find((o) => o.tableNumber === tableNo && (o.status === 'pending' || o.status === 'open'));
+                  setTabs((prev) => [
+                    { 
+                      id: newId, 
+                      title: `Bill (${tableNo})`, 
+                      selectedTable: tableNo,
+                      initialPendingOrder: pendingOrder 
+                    },
+                    ...prev,
+                  ]);
+                  setActiveTabId(newId);
+                }
+              }
             }}
-            heldBillsCount={1}
+            takeawayOrders={orders.filter((o) => (!o.tableNumber || o.tableNumber === '' || o.tableNumber === 'Takeaway') && (o.status === 'pending' || o.status === 'open'))}
+            activeTabId={activeTabId}
+            onSelectTakeaway={handleSelectTakeaway}
             openCommandPalette={() => setIsCommandPaletteOpen(true)}
             onOpenAddMenuItemModal={() => setIsAddMenuItemModalOpen(true)}
             onOpenBulkTables={handleOpenBulkTables}
+            onUpdateTableStatus={handleUpdateTableStatus}
           />
         )}
 
@@ -472,7 +691,13 @@ export function App() {
             <TabbedWorkbench
               tabs={tabs}
               activeTabId={activeTabId}
-              onSelectTab={setActiveTabId}
+              onSelectTab={(id) => {
+                setActiveTabId(id);
+                const targetTab = tabs.find((t) => t.id === id);
+                if (targetTab?.selectedTable) {
+                  setSelectedTable(targetTab.selectedTable);
+                }
+              }}
               onCloseTab={handleCloseTab}
               onNewTab={handleNewTab}
               menuItems={menuItems}
@@ -482,6 +707,9 @@ export function App() {
               onHoldBill={handleHoldBill}
               authUser={authUser}
               onOpenAddMenuItemModal={() => setIsAddMenuItemModalOpen(true)}
+              pendingOrders={orders.filter((o) => o.status === 'pending' || o.status === 'open')}
+              tables={tables}
+              onUpdateTableStatus={handleUpdateTableStatus}
             />
           )}
 
@@ -489,6 +717,7 @@ export function App() {
             <TablesFloorMapView
               tables={tables}
               initialMode={tableMode}
+              onUpdateTableStatus={handleUpdateTableStatus}
               onOpenTableBill={(tableName) => {
                 setSelectedTable(tableName);
                 setActiveView('pos');
@@ -498,9 +727,15 @@ export function App() {
                   setActiveTabId(existing.id);
                 } else {
                   const newId = `tab-${Date.now()}`;
+                  const pendingOrder = orders.find((o) => o.tableNumber === tableName && (o.status === 'pending' || o.status === 'open'));
                   setTabs((prev) => [
+                    { 
+                      id: newId, 
+                      title: `Bill (${tableName})`, 
+                      selectedTable: tableName,
+                      initialPendingOrder: pendingOrder 
+                    },
                     ...prev,
-                    { id: newId, title: `Bill (${tableName})`, selectedTable: tableName },
                   ]);
                   setActiveTabId(newId);
                 }
@@ -511,18 +746,13 @@ export function App() {
                   id: `t-${Date.now()}`,
                   status: 'available',
                 };
-                // IMPORTANT: Side effects (IPC) must NOT be inside setTables updater.
-                // React Strict Mode calls updater functions twice — putting IPC inside
-                // would cause every operation to fire twice.
                 const newTables = [...tables, created];
                 setTables(newTables);
                 if (window.electronAPI?.saveTables) {
-                  window.electronAPI.saveTables(newTables).then(() => {
-                    debouncedSync(authUser);
-                  });
+                  window.electronAPI.saveTables(newTables).catch(err => console.error(err));
                 }
               }}
-              onBulkAddTables={(bulkTables) => {
+              onBulkAddTables={async (bulkTables) => {
                 const createdList: TableArea[] = bulkTables.map((t, idx) => ({
                   ...t,
                   id: `t-${Date.now()}-${idx}`,
@@ -530,19 +760,37 @@ export function App() {
                 }));
                 const newTables = [...tables, ...createdList];
                 setTables(newTables);
-                if (window.electronAPI?.saveTables) {
-                  window.electronAPI.saveTables(newTables).then(() => {
-                    debouncedSync(authUser);
-                  });
+                if (window.electronAPI?.bulkAddTables) {
+                  const updated = await window.electronAPI.bulkAddTables(createdList).catch(err => console.error(err));
+                  if (updated) setTables(updated);
+                } else if (window.electronAPI?.saveTables) {
+                  const updated = await window.electronAPI.saveTables(createdList).catch(err => console.error(err));
+                  if (updated) setTables(updated);
                 }
               }}
-              onDeleteTable={(id) => {
+              onDeleteTable={async (id) => {
                 const newTables = tables.filter((t) => t.id !== id);
                 setTables(newTables);
-                if (window.electronAPI?.saveTables) {
-                  window.electronAPI.saveTables(newTables).then(() => {
-                    debouncedSync(authUser);
-                  });
+                if (window.electronAPI?.deleteTableDirect) {
+                  await window.electronAPI.deleteTableDirect(id).catch(err => console.error(err));
+                } else if (window.electronAPI?.deleteTable) {
+                  await window.electronAPI.deleteTable(id).catch(err => console.error(err));
+                }
+              }}
+              onEditTable={async (id, updated) => {
+                const newTables = tables.map((t) =>
+                  t.id === id ? { ...t, ...updated } : t
+                );
+                setTables(newTables);
+                if (window.electronAPI?.updateTable) {
+                  await window.electronAPI.updateTable({ id, data: updated }).catch(err => console.error(err));
+                }
+              }}
+              onBulkDeleteTables={async (ids) => {
+                const newTables = tables.filter((t) => !ids.includes(t.id));
+                setTables(newTables);
+                if (window.electronAPI?.bulkDeleteTables) {
+                  await window.electronAPI.bulkDeleteTables(ids).catch(err => console.error(err));
                 }
               }}
             />
@@ -575,13 +823,7 @@ export function App() {
             />
           )}
 
-          {activeView === 'sync' && (
-            <SyncStatusView
-              syncStatus={syncStatus}
-              onToggleOnline={handleToggleOnline}
-              onTriggerSync={handleTriggerSync}
-            />
-          )}
+
 
           {activeView === 'theme' && (
             <ThemeSettingsView
@@ -619,8 +861,6 @@ export function App() {
         syncStatus={syncStatus}
         printerConfig={printerConfig}
         licenseStatus={licenseStatus}
-        onToggleOnline={handleToggleOnline}
-        onOpenSyncView={() => setActiveView('sync')}
         onOpenPrinterView={() => setActiveView('hardware')}
         onOpenLicenseView={() => setActiveView('licensing')}
         authUser={authUser}

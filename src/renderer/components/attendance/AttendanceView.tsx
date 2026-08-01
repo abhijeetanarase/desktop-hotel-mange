@@ -1,6 +1,19 @@
 import React, { useState, useEffect } from 'react';
 import { CalendarCheck, Save, UserCheck, Clock, CheckCircle, Search, ShieldCheck } from 'lucide-react';
-import { offlineDb, AttendanceRecord } from '../../../main/db/database';
+export interface AttendanceRecord {
+  id?: string;
+  userId: string;
+  userName?: string;
+  role?: string;
+  date: string;
+  status: 'present' | 'absent' | 'half-day' | 'leave';
+  checkIn?: string;
+  checkOut?: string;
+  checkInTime?: string;
+  checkOutTime?: string;
+  overtimeHours?: number;
+  notes?: string;
+}
 
 interface StaffUser {
   id: string;

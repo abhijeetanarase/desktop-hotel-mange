@@ -1,12 +1,13 @@
 import { app, BrowserWindow, ipcMain, shell } from 'electron';
 import path from 'path';
-import { offlineDb } from './db/database';
 import { printerService } from './hardware/printer';
 import { licenseService } from './licensing/license-service';
-import { syncEngine } from './sync/sync-engine';
+import { apiClient } from './api/api-client';
 
-app.commandLine.appendSwitch('disable-gpu');
-app.commandLine.appendSwitch('disable-software-rasterizer');
+// Enable hardware acceleration for smooth 60fps UI rendering and animations.
+// If you encounter visual glitches in specific VMs or older environments, you can uncomment these.
+// app.commandLine.appendSwitch('disable-gpu');
+// app.commandLine.appendSwitch('disable-software-rasterizer');
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -36,11 +37,16 @@ function createWindow() {
   // DevTools for debugging — remove in production build
   mainWindow.webContents.openDevTools();
 
-  // Give the sync engine a reference so it can push events to the renderer
-  syncEngine.setMainWindow(mainWindow);
+  // Forward renderer console logs to terminal
+  mainWindow.webContents.on('console-message', (event, level, message, line, sourceId) => {
+    console.log(`[Renderer Console] ${message}`);
+  });
+
+  // Give the API client a reference to the main window for events
+  apiClient.setMainWindow(mainWindow);
 
   mainWindow.on('closed', () => {
-    syncEngine.setMainWindow(null);
+    apiClient.setMainWindow(null);
     mainWindow = null;
   });
 }
@@ -71,25 +77,36 @@ function handleWithLogging(channel: string, handler: (...args: any[]) => any) {
 function registerIpcHandlers() {
   console.log('[IPC Main] Registering IPC handlers...');
 
-  // ── Offline DB — Local-write operations (queued for cloud sync) ────────────
-  handleWithLogging('db:getMenuItems', () => offlineDb.getMenuItems());
-  handleWithLogging('db:saveMenuItems', (items) => offlineDb.setMenuItems(items));
-  handleWithLogging('db:getTables', () => offlineDb.getTables());
-  handleWithLogging('db:saveTables', (tables) => offlineDb.setTables(tables));
-  handleWithLogging('db:getOrders', () => offlineDb.getOrders());
-  handleWithLogging('db:createOrder', (orderData) => offlineDb.createOrder(orderData));
+  // ── Direct Next.js REST API Operations ────────
+  handleWithLogging('db:getMenuItems', () => apiClient.getMenuItems());
+  handleWithLogging('db:saveMenuItems', (items) => apiClient.saveMenuItems(items));
+  handleWithLogging('db:getTables', () => apiClient.getTables());
+  handleWithLogging('db:saveTables', (tables) => apiClient.saveTables(tables));
+  handleWithLogging('db:bulkAddTables', (tables) => apiClient.bulkAddTables(tables));
+  handleWithLogging('db:deleteTable', (id) => apiClient.deleteTable(id));
+  handleWithLogging('db:bulkDeleteTables', (ids) => apiClient.bulkDeleteTables(ids));
+  handleWithLogging('db:updateTable', (args) => apiClient.updateTable(args.id, args.data));
+  handleWithLogging('db:updateTableStatus', (id, status) => apiClient.updateTableStatus(id, status));
+  handleWithLogging('db:getOrders', () => apiClient.getOrders());
+  handleWithLogging('db:createOrder', (orderData) => apiClient.createOrder(orderData));
+  handleWithLogging('db:updateOrder', (id, orderData) => apiClient.updateOrder(id, orderData));
+  handleWithLogging('db:settleOrder', (id, billingData) => apiClient.settleOrder(id, billingData));
 
-  // ── Offline DB — Cloud-pull operations (NOT queued, prevent loop) ──────────
-  handleWithLogging('db:saveTablesFromCloud', (tables) => offlineDb.setTablesFromCloud(tables));
-  handleWithLogging('db:saveMenuItemsFromCloud', (items) => offlineDb.setMenuItemsFromCloud(items));
+  // ── Pass-through operations (unused in pure online mode) ──────────
+  handleWithLogging('db:saveTablesFromCloud', (tables) => tables);
+  handleWithLogging('db:saveMenuItemsFromCloud', (items) => items);
+  handleWithLogging('db:createOrderFromCloud', (order) => order);
+  handleWithLogging('db:saveAttendanceFromCloud', (records) => records);
+  handleWithLogging('db:saveSalaryConfigFromCloud', (config) => config);
+  handleWithLogging('db:addSalaryAdvanceFromCloud', (advance) => advance);
 
   // ── Attendance & Salary ────────────────────────────────────────────────────
-  handleWithLogging('db:getAttendance', (date) => offlineDb.getAttendance(date));
-  handleWithLogging('db:saveAttendance', (records) => offlineDb.saveAttendance(records));
-  handleWithLogging('db:getSalaryConfigs', () => offlineDb.getSalaryConfigs());
-  handleWithLogging('db:saveSalaryConfig', (config) => offlineDb.saveSalaryConfig(config));
-  handleWithLogging('db:getSalaryAdvances', (userId, month) => offlineDb.getSalaryAdvances(userId, month));
-  handleWithLogging('db:addSalaryAdvance', (advance) => offlineDb.addSalaryAdvance(advance));
+  handleWithLogging('db:getAttendance', (date) => apiClient.getAttendance(date));
+  handleWithLogging('db:saveAttendance', (records) => apiClient.saveAttendance(records));
+  handleWithLogging('db:getSalaryConfigs', () => apiClient.getSalaryConfigs());
+  handleWithLogging('db:saveSalaryConfig', (config) => apiClient.saveSalaryConfig(config));
+  handleWithLogging('db:getSalaryAdvances', (userId, month) => apiClient.getSalaryAdvances(userId, month));
+  handleWithLogging('db:addSalaryAdvance', (advance) => apiClient.addSalaryAdvance(advance));
 
   // ── Hardware Printer ───────────────────────────────────────────────────────
   handleWithLogging('printer:getConfig', () => printerService.getConfig());
@@ -101,11 +118,13 @@ function registerIpcHandlers() {
   handleWithLogging('license:getStatus', () => licenseService.getLicenseStatus());
   handleWithLogging('license:activate', (key) => licenseService.activateLicenseKey(key));
 
-  // ── Sync ───────────────────────────────────────────────────────────────────
-  handleWithLogging('sync:getStatus', () => syncEngine.getStatus());
-  handleWithLogging('sync:toggleOnline', (status) => syncEngine.setOnlineStatus(status));
-  handleWithLogging('sync:trigger', () => syncEngine.triggerSync());
-  handleWithLogging('sync:setAuthToken', (token, email) => syncEngine.setAuthToken(token, email));
+  // ── Compatibility Handlers (no offline sync) ──────────────────────────────
+  handleWithLogging('sync:getStatus', () => apiClient.getStatus());
+  handleWithLogging('sync:toggleOnline', (status) => apiClient.setOnlineStatus(status));
+  handleWithLogging('sync:trigger', () => apiClient.triggerSync());
+  handleWithLogging('sync:setAuthToken', (token, email) => apiClient.setAuthToken(token, email));
+  handleWithLogging('sync:pushDirect', () => true);
+  handleWithLogging('sync:deleteTableDirect', (id) => apiClient.deleteTable(id));
 
   // ── External Portal Auth ───────────────────────────────────────────────────
   handleWithLogging('app:openLoginPortal', (targetUrl?: string) => {
@@ -120,11 +139,7 @@ function registerIpcHandlers() {
 // ─── App Lifecycle ────────────────────────────────────────────────────────────
 
 app.whenReady().then(() => {
-  // 1. Initialize the persistent offline DB (reads from disk)
-  const userDataPath = app.getPath('userData');
-  offlineDb.init(userDataPath);
-
-  // 2. Register all IPC handlers
+  // 1. Register all IPC handlers
   registerIpcHandlers();
 
   // 3. Create the window

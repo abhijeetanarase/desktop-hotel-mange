@@ -21,12 +21,12 @@ import {
   Utensils
 } from 'lucide-react';
 
-export type ActivityView = 'pos' | 'history' | 'hardware' | 'licensing' | 'sync' | 'tables' | 'theme' | 'attendance' | 'salary';
+export type ActivityView = 'pos' | 'history' | 'hardware' | 'licensing' | 'tables' | 'theme' | 'attendance' | 'salary';
 
 interface ActivityBarProps {
   activeView: ActivityView;
   setActiveView: (view: ActivityView) => void;
-  pendingSyncCount: number;
+  pendingSyncCount?: number;
   authUser?: { email: string; name: string; role: string; restaurantName: string } | null;
   onLogout?: () => void;
   onOpenBulkTables?: () => void;
@@ -52,7 +52,6 @@ export const ActivityBar: React.FC<ActivityBarProps> = ({
     { id: 'salary', icon: Banknote, label: 'Payroll & Salary Calculator (Cmd+5)' },
     { id: 'hardware', icon: Printer, label: 'Hardware Printers (Cmd+6)' },
     { id: 'licensing', icon: KeyRound, label: 'License & Subscription (Cmd+7)' },
-    { id: 'sync', icon: RefreshCw, label: 'MongoDB Sync Queue (Cmd+8)', badge: pendingSyncCount },
     { id: 'theme', icon: Palette, label: 'UI Theme & Appearance (Cmd+9)' },
   ];
 
@@ -86,11 +85,6 @@ export const ActivityBar: React.FC<ActivityBarProps> = ({
                 <span className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-6 bg-vscode-statusbar rounded-r-full" />
               )}
               <Icon size={20} />
-              {item.badge !== undefined && item.badge > 0 && (
-                <span className="absolute -top-1 -right-1 bg-vscode-statusbar text-white text-[10px] font-bold w-4 h-4 rounded-full flex items-center justify-center">
-                  {item.badge}
-                </span>
-              )}
             </button>
           );
         })}

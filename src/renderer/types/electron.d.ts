@@ -17,7 +17,7 @@ export interface TableArea {
   name: string;
   area: string;
   capacity: number;
-  status: 'available' | 'occupied' | 'reserved';
+  status: 'available' | 'occupied' | 'reserved' | 'dirty';
 }
 
 export interface OrderItem {
@@ -26,6 +26,8 @@ export interface OrderItem {
   name: string;
   quantity: number;
   price: number;
+  /** True when this item has already been sent to the kitchen via a KOT. Read-only in cart. */
+  sentToKitchen?: boolean;
 }
 
 export interface Order {
@@ -39,7 +41,7 @@ export interface Order {
   discount: number;
   total: number;
   paymentMethod: 'cash' | 'card' | 'upi';
-  status: 'completed' | 'held' | 'cancelled';
+  status: 'pending' | 'completed' | 'held' | 'cancelled' | 'open';
   createdAt: string;
   synced: boolean;
 }
@@ -83,10 +85,22 @@ export interface ElectronAPI {
   saveMenuItemsFromCloud: (items: MenuItem[]) => Promise<MenuItem[]>;
   getTables: () => Promise<TableArea[]>;
   saveTables: (tables: TableArea[]) => Promise<TableArea[]>;
+  bulkAddTables: (tables: TableArea[]) => Promise<TableArea[]>;
+  deleteTable: (id: string) => Promise<boolean>;
+  bulkDeleteTables: (ids: string[]) => Promise<boolean>;
+  updateTable: (args: { id: string; data: any }) => Promise<any>;
+  /** Directly update only a table's status field, persisted to local DB */
+  updateTableStatus: (id: string, status: string) => Promise<TableArea>;
   /** Cloud pull write — does NOT queue to outbox (prevents sync loop) */
   saveTablesFromCloud: (tables: TableArea[]) => Promise<TableArea[]>;
+  createOrderFromCloud: (order: Order) => Promise<Order>;
+  saveAttendanceFromCloud: (records: any[]) => Promise<any[]>;
+  saveSalaryConfigFromCloud: (config: any) => Promise<any>;
+  addSalaryAdvanceFromCloud: (advance: any) => Promise<any>;
   getOrders: () => Promise<Order[]>;
   createOrder: (order: Omit<Order, 'id' | 'createdAt' | 'synced'>) => Promise<Order>;
+  updateOrder: (id: string, order: Partial<Order>) => Promise<Order>;
+  settleOrder: (id: string, billingData: { paymentMethod: string; discount: number }) => Promise<any>;
 
   getAttendance: (date?: string) => Promise<any[]>;
   saveAttendance: (records: any[]) => Promise<any[]>;
@@ -107,6 +121,8 @@ export interface ElectronAPI {
   toggleOnlineStatus: (status: boolean) => Promise<SyncStatus>;
   triggerManualSync: () => Promise<{ success: boolean; syncedCount: number; message: string }>;
   setSyncAuthToken: (token: string, email?: string) => Promise<void>;
+  pushDirect: (payload: { orders?: any[]; tables?: any[]; menuItems?: any[]; attendance?: any[]; salaryConfig?: any[]; salaryAdvances?: any[] }) => Promise<boolean>;
+  deleteTableDirect: (id: string) => Promise<boolean>;
 
   /** Register listener for background sync data-updated events from main process */
   onSyncDataUpdated: (

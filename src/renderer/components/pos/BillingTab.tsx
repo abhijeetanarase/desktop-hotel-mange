@@ -8,13 +8,11 @@ import {
   CreditCard, 
   Banknote, 
   QrCode, 
-  PauseCircle, 
   CheckCircle2, 
   Utensils,
   ChefHat,
   X,
-  FileText,
-  Send
+  FileText
 } from 'lucide-react';
 import { MenuItem, OrderItem, Order } from '../../types/electron';
 
@@ -26,8 +24,14 @@ interface BillingTabProps {
   onSelectCategory?: (cat: string) => void;
   selectedTable?: string;
   onPrintReceipt: (order: Order) => void;
-  onHoldBill: (items: OrderItem[], table?: string, customer?: string, notes?: string) => void;
-  onOpenAddMenuItemModal?: () => void;
+  onHoldBill: (items: OrderItem[], table?: string, customer?: string, notes?: string, orderId?: string) => void;
+  // Lifted cart state – managed by TabbedWorkbench so items persist across tab switches
+  cartItems: OrderItem[];
+  onCartChange: (items: OrderItem[]) => void;
+  /** Active pending order for the current table if occupied */
+  pendingOrder?: Order;
+  tableStatus?: 'available' | 'occupied' | 'reserved' | 'dirty';
+  onUpdateTableStatus?: (identifier: string, status: 'available' | 'occupied' | 'reserved' | 'dirty') => void;
 }
 
 export const BillingTab: React.FC<BillingTabProps> = ({
@@ -39,10 +43,13 @@ export const BillingTab: React.FC<BillingTabProps> = ({
   selectedTable,
   onPrintReceipt,
   onHoldBill,
-  onOpenAddMenuItemModal,
+  cartItems,
+  onCartChange,
+  pendingOrder,
+  tableStatus,
+  onUpdateTableStatus,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
-  const [cartItems, setCartItems] = useState<OrderItem[]>([]);
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [assignedArea, setAssignedArea] = useState<string>('Main Dining');
@@ -65,36 +72,45 @@ export const BillingTab: React.FC<BillingTabProps> = ({
   });
 
   const addToCart = (item: MenuItem) => {
-    setCartItems((prev) => {
-      const existing = prev.find((x) => x.productId === item.id);
-      if (existing) {
-        return prev.map((x) =>
-          x.productId === item.id ? { ...x, quantity: x.quantity + 1 } : x
-        );
-      }
-      return [
-        ...prev,
+    if (tableStatus === 'dirty') {
+      setNotification('⚠️ Table is dirty! Mark as clean first.');
+      setTimeout(() => setNotification(null), 3000);
+      return;
+    }
+    // Only merge with an existing item if it hasn't been sent to the kitchen yet.
+    // If it has been sent, clicking it again creates a new unsent line item.
+    const existing = cartItems.find((x) => x.productId === item.id && !x.sentToKitchen);
+    if (existing) {
+      onCartChange(
+        cartItems.map((x) =>
+          x.id === existing.id ? { ...x, quantity: x.quantity + 1 } : x
+        )
+      );
+    } else {
+      onCartChange([
+        ...cartItems,
         {
           id: `cart-item-${Date.now()}-${Math.random().toString(36).substring(2, 5)}`,
           productId: item.id,
           name: item.name,
           quantity: 1,
           price: item.price,
+          sentToKitchen: false,
         },
-      ];
-    });
+      ]);
+    }
   };
 
   const updateQuantity = (id: string, delta: number) => {
-    setCartItems((prev) =>
-      prev
+    onCartChange(
+      cartItems
         .map((x) => (x.id === id ? { ...x, quantity: x.quantity + delta } : x))
         .filter((x) => x.quantity > 0)
     );
   };
 
   const removeFromCart = (id: string) => {
-    setCartItems((prev) => prev.filter((x) => x.id !== id));
+    onCartChange(cartItems.filter((x) => x.id !== id));
   };
 
   // Calculations
@@ -124,7 +140,28 @@ export const BillingTab: React.FC<BillingTabProps> = ({
 
       let completedOrder: Order;
       if (window.electronAPI) {
-        completedOrder = await window.electronAPI.createOrder(orderPayload);
+        if (pendingOrder && pendingOrder.id && /^[0-9a-fA-F]{24}$/.test(pendingOrder.id)) {
+          // Process checkout for the existing pending order
+          const raw: any = await window.electronAPI.settleOrder(pendingOrder.id, {
+            paymentMethod,
+            discount: discountAmount,
+          });
+          completedOrder = {
+            ...orderPayload,
+            createdAt: raw?.createdAt || raw?.order?.createdAt || pendingOrder.createdAt || new Date().toISOString(),
+            synced: raw?.synced ?? raw?.order?.synced ?? false,
+            id: pendingOrder.id,
+          };
+        } else {
+          // Create new completed order
+          const raw: any = await window.electronAPI.createOrder(orderPayload);
+          completedOrder = {
+            ...orderPayload,
+            createdAt: raw?.createdAt || new Date().toISOString(),
+            synced: raw?.synced ?? false,
+            id: raw?._id || raw?.id || `ORD-${Date.now()}`,
+          };
+        }
       } else {
         completedOrder = {
           ...orderPayload,
@@ -134,14 +171,17 @@ export const BillingTab: React.FC<BillingTabProps> = ({
         };
       }
 
-      setNotification(`Order #${completedOrder.id} Completed!`);
+      // Shorten order ID for display (last 6 chars)
+      const shortId = completedOrder.id.slice(-6).toUpperCase();
+      setNotification(`✅ Bill #${shortId} settled & sent to printer!`);
       onPrintReceipt(completedOrder);
-      setCartItems([]);
+      onCartChange([]);
       setCustomerName('');
       setCustomerPhone('');
       setDiscountPercent(0);
     } catch (err) {
       console.error(err);
+      setNotification('❌ Failed to process bill. Please try again.');
     } finally {
       setIsProcessing(false);
       setTimeout(() => setNotification(null), 4000);
@@ -153,7 +193,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
       {/* LEFT: MENU ITEMS GRID & SEARCH */}
       <div className="flex-1 flex flex-col border-r border-vscode-border">
         {/* Search & Filter Header */}
-        <div className="p-3 border-b border-vscode-border flex flex-col gap-2 bg-vscode-sidebar">
+        <div className="pt-3 px-3 pb-1 flex flex-col gap-2 bg-vscode-sidebar">
           <div className="flex items-center gap-3">
             <div className="relative flex-1">
               <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-vscode-muted" />
@@ -166,17 +206,6 @@ export const BillingTab: React.FC<BillingTabProps> = ({
               />
             </div>
 
-            {onOpenAddMenuItemModal && (
-              <button
-                onClick={onOpenAddMenuItemModal}
-                className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs px-3 py-1.5 rounded font-bold flex items-center gap-1.5 shadow-md transition-all whitespace-nowrap"
-                title="Add New Menu Item"
-              >
-                <Plus size={14} />
-                <span>+ Add Menu Item</span>
-              </button>
-            )}
-
             <div className="text-xs text-vscode-muted flex items-center gap-1.5">
               <span>Table:</span>
               <span className="bg-vscode-accent text-white px-2 py-0.5 rounded font-mono font-bold">
@@ -187,8 +216,8 @@ export const BillingTab: React.FC<BillingTabProps> = ({
 
           {/* Category Quick Selector Pills inside Billing Tab */}
           {onSelectCategory && (
-            <div className="flex items-center gap-1 overflow-x-auto pt-1 pb-0.5 border-t border-vscode-border/50 text-[11px]">
-              {['All', ...Array.from(new Set(menuItems.map((i) => i.category)))].map((cat) => (
+            <div className="flex items-center gap-1 overflow-x-auto pt-1 pb-0.5 text-[11px]">
+              {Array.from(new Set(menuItems.map((i) => i.category))).map((cat) => (
                 <button
                   key={cat}
                   onClick={() => onSelectCategory(cat)}
@@ -206,7 +235,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
         </div>
 
         {/* Menu Grid */}
-        <div className="flex-1 overflow-y-auto p-4">
+        <div className="flex-1 overflow-y-auto pt-2 px-4 pb-4">
           {filteredMenuItems.length === 0 ? (
             <div className="h-64 flex flex-col items-center justify-center text-center space-y-3 text-vscode-muted">
               <Utensils size={40} className="opacity-30" />
@@ -218,15 +247,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                     : `No items registered under category "${selectedCategory}"`}
                 </p>
               </div>
-              {onOpenAddMenuItemModal && (
-                <button
-                  onClick={onOpenAddMenuItemModal}
-                  className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs px-4 py-2 rounded-lg font-bold flex items-center gap-1.5 shadow-md transition-all"
-                >
-                  <Plus size={15} />
-                  <span>Create First Menu Item</span>
-                </button>
-              )}
+
             </div>
           ) : (
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
@@ -279,6 +300,23 @@ export const BillingTab: React.FC<BillingTabProps> = ({
           </span>
         </div>
 
+        {/* Clean Table Banner */}
+        {tableStatus === 'dirty' && (
+          <div className="bg-rose-950/60 border-b border-rose-800 p-3 space-y-2 text-center animate-in fade-in duration-200">
+            <p className="text-xs text-rose-300 font-medium">
+              🧹 Table <span className="font-bold text-white">{selectedTable}</span> needs cleaning. Clean it to allow new orders.
+            </p>
+            {onUpdateTableStatus && (
+              <button
+                onClick={() => onUpdateTableStatus(selectedTable || '', 'available')}
+                className="w-full py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded text-xs transition-colors shadow-sm"
+              >
+                Mark Table as Clean
+              </button>
+            )}
+          </div>
+        )}
+
         {/* Customer Details */}
         <div className="p-3 border-b border-vscode-border bg-vscode-editor space-y-2">
           <input
@@ -291,7 +329,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
         </div>
 
         {/* Cart Items List */}
-        <div className="flex-1 overflow-y-auto p-3 space-y-2">
+        <div className="flex-1 overflow-y-auto p-3 space-y-3">
           {cartItems.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-vscode-muted text-xs space-y-2">
               <Utensils size={32} className="opacity-40" />
@@ -299,44 +337,86 @@ export const BillingTab: React.FC<BillingTabProps> = ({
               <p className="text-[10px] text-vscode-muted">Click any menu item to add</p>
             </div>
           ) : (
-            cartItems.map((item) => (
-              <div
-                key={item.id}
-                className="bg-vscode-editor border border-vscode-border rounded p-2.5 flex items-center justify-between text-xs shadow-sm"
-              >
-                <div className="flex-1 mr-2">
-                  <h5 className="font-semibold text-vscode-text line-clamp-1">{item.name}</h5>
-                  <span className="text-[11px] text-emerald-600 font-mono font-medium">
-                    ₹{item.price} × {item.quantity} = ₹{item.price * item.quantity}
-                  </span>
-                </div>
+            <div className="space-y-4">
+              {/* SECTION 1: New Items (Not Sent to Kitchen yet) */}
+              {cartItems.some((i) => !i.sentToKitchen) && (
+                <div className="space-y-1.5">
+                  <div className="text-[10px] uppercase font-bold text-amber-500 tracking-wider flex items-center gap-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
+                    <span>New Items (Not Sent to Kitchen)</span>
+                  </div>
+                  {cartItems
+                    .filter((i) => !i.sentToKitchen)
+                    .map((item) => (
+                      <div
+                        key={item.id}
+                        className="bg-vscode-editor border border-vscode-border rounded p-2 flex items-center justify-between text-xs shadow-sm border-l-2 border-l-amber-500"
+                      >
+                        <div className="flex-1 mr-2">
+                          <h5 className="font-semibold text-vscode-text line-clamp-1">{item.name}</h5>
+                          <span className="text-[11px] text-emerald-600 font-mono font-medium">
+                            ₹{item.price} × {item.quantity} = ₹{item.price * item.quantity}
+                          </span>
+                        </div>
 
-                <div className="flex items-center gap-1.5 bg-vscode-input rounded p-0.5 border border-vscode-border">
-                  <button
-                    onClick={() => updateQuantity(item.id, -1)}
-                    className="p-1 hover:bg-vscode-hover text-vscode-text rounded"
-                  >
-                    <Minus size={12} />
-                  </button>
-                  <span className="w-5 text-center font-mono font-bold text-vscode-text text-xs">
-                    {item.quantity}
-                  </span>
-                  <button
-                    onClick={() => updateQuantity(item.id, 1)}
-                    className="p-1 hover:bg-vscode-hover text-vscode-text rounded"
-                  >
-                    <Plus size={12} />
-                  </button>
-                </div>
+                        <div className="flex items-center gap-1 bg-vscode-input rounded p-0.5 border border-vscode-border">
+                          <button
+                            onClick={() => updateQuantity(item.id, -1)}
+                            className="p-1 hover:bg-vscode-hover text-vscode-text rounded"
+                          >
+                            <Minus size={11} />
+                          </button>
+                          <span className="w-4 text-center font-mono font-bold text-vscode-text text-[11px]">
+                            {item.quantity}
+                          </span>
+                          <button
+                            onClick={() => updateQuantity(item.id, 1)}
+                            className="p-1 hover:bg-vscode-hover text-vscode-text rounded"
+                          >
+                            <Plus size={11} />
+                          </button>
+                        </div>
 
-                <button
-                  onClick={() => removeFromCart(item.id)}
-                  className="ml-2 text-vscode-muted hover:text-red-500 p-1 transition-colors"
-                >
-                  <Trash2 size={13} />
-                </button>
-              </div>
-            ))
+                        <button
+                          onClick={() => removeFromCart(item.id)}
+                          className="ml-2 text-vscode-muted hover:text-red-500 p-1 transition-colors"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    ))}
+                </div>
+              )}
+
+              {/* SECTION 2: Sent to Kitchen (Locked) */}
+              {cartItems.some((i) => i.sentToKitchen) && (
+                <div className="space-y-1.5 pt-1 border-t border-vscode-border/50">
+                  <div className="text-[10px] uppercase font-bold text-emerald-400 tracking-wider flex items-center gap-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                    <span>Sent to Kitchen (Locked)</span>
+                  </div>
+                  {cartItems
+                    .filter((i) => i.sentToKitchen)
+                    .map((item) => (
+                      <div
+                        key={item.id}
+                        className="bg-vscode-editor/40 border border-vscode-border/60 rounded p-2 flex items-center justify-between text-xs opacity-75 border-l-2 border-l-emerald-500"
+                      >
+                        <div className="flex-1 mr-2">
+                          <h5 className="font-semibold text-vscode-text/90 line-clamp-1">{item.name}</h5>
+                          <span className="text-[11px] text-emerald-600/80 font-mono">
+                            ₹{item.price} × {item.quantity} = ₹{item.price * item.quantity}
+                          </span>
+                        </div>
+
+                        <div className="text-[11px] font-semibold bg-emerald-950 text-emerald-400 px-2 py-0.5 rounded border border-emerald-800 font-mono">
+                          x{item.quantity} Locked
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              )}
+            </div>
           )}
         </div>
 
@@ -403,8 +483,9 @@ export const BillingTab: React.FC<BillingTabProps> = ({
           <div className="flex gap-2 pt-1">
             <button
               onClick={() => setShowKotModal(true)}
-              disabled={cartItems.length === 0}
-              className="flex-1 bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white py-2 rounded font-medium text-xs flex items-center justify-center gap-1.5 shadow-md transition-colors"
+              disabled={!cartItems.some((i) => !i.sentToKitchen)}
+              className="flex-1 bg-amber-600 hover:bg-amber-500 disabled:opacity-40 disabled:cursor-not-allowed text-white py-2 rounded font-medium text-xs flex items-center justify-center gap-1.5 shadow-md transition-colors"
+              title={cartItems.some((i) => !i.sentToKitchen) ? "Send new items to kitchen" : "No unsent items in cart"}
             >
               <ChefHat size={15} /> KITCHEN RECEIPT (KOT)
             </button>
@@ -470,27 +551,31 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                 {/* Items & Quantity Detailed Table */}
                 <div className="space-y-2 py-1">
                   <div className="flex justify-between text-[11px] font-bold border-b border-black pb-1">
-                    <span>MENU ITEM</span>
+                    <span>NEW MENU ITEM</span>
                     <span>QTY</span>
                   </div>
 
-                  {cartItems.map((item, idx) => (
-                    <div key={item.id || idx} className="flex justify-between items-center py-1 border-b border-gray-200">
-                      <div className="pr-2">
-                        <div className="font-extrabold text-sm text-black leading-tight">{item.name}</div>
-                        <div className="text-[10px] text-gray-500">Item #{idx + 1}</div>
+                  {cartItems
+                    .filter((item) => !item.sentToKitchen)
+                    .map((item, idx) => (
+                      <div key={item.id || idx} className="flex justify-between items-center py-1 border-b border-gray-200">
+                        <div className="pr-2">
+                          <div className="font-extrabold text-sm text-black leading-tight">{item.name}</div>
+                          <div className="text-[10px] text-gray-500">Item #{idx + 1}</div>
+                        </div>
+                        <div className="bg-black text-white px-2.5 py-1 rounded font-black text-sm tracking-widest whitespace-nowrap">
+                          x{item.quantity}
+                        </div>
                       </div>
-                      <div className="bg-black text-white px-2.5 py-1 rounded font-black text-sm tracking-widest whitespace-nowrap">
-                        x{item.quantity}
-                      </div>
-                    </div>
-                  ))}
+                    ))}
                 </div>
 
                 {/* Total Item Count */}
                 <div className="flex justify-between font-bold border-t border-black pt-2 text-xs">
-                  <span>TOTAL ITEMS IN KOT:</span>
-                  <span className="font-black text-sm">{cartItems.reduce((acc, i) => acc + i.quantity, 0)}</span>
+                  <span>TOTAL NEW ITEMS IN KOT:</span>
+                  <span className="font-black text-sm">
+                    {cartItems.filter((i) => !i.sentToKitchen).reduce((acc, i) => acc + i.quantity, 0)}
+                  </span>
                 </div>
 
                 {/* Special Instructions Note Display */}
@@ -526,7 +611,15 @@ export const BillingTab: React.FC<BillingTabProps> = ({
             <div className="p-3 border-t border-vscode-border bg-vscode-editor flex gap-2">
               <button
                 onClick={() => {
-                  onHoldBill(cartItems, selectedTable, customerName, kotNotes);
+                  onHoldBill(cartItems, selectedTable, customerName, kotNotes, pendingOrder?.id);
+                  
+                  // Instantly mark newly sent items as sent to kitchen in local cart state
+                  const updatedCart = cartItems.map((item) => ({
+                    ...item,
+                    sentToKitchen: true,
+                  }));
+                  onCartChange(updatedCart);
+
                   setNotification('KOT Printed & Sent to Kitchen!');
                   setShowKotModal(false);
                   setTimeout(() => setNotification(null), 4000);
