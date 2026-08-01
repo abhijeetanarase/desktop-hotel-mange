@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   Search, 
   Plus, 
@@ -12,9 +12,12 @@ import {
   Utensils,
   ChefHat,
   X,
-  FileText
+  FileText,
+  Send,
+  AlertCircle
 } from 'lucide-react';
 import { MenuItem, OrderItem, Order } from '../../types/electron';
+import { PaymentReceiptModal } from './PaymentReceiptModal';
 
 interface BillingTabProps {
   tabId: string;
@@ -23,6 +26,7 @@ interface BillingTabProps {
   selectedCategory: string;
   onSelectCategory?: (cat: string) => void;
   selectedTable?: string;
+  autoOpenPayment?: boolean;
   onPrintReceipt: (order: Order) => void;
   onHoldBill: (items: OrderItem[], table?: string, customer?: string, notes?: string, orderId?: string) => void;
   // Lifted cart state – managed by TabbedWorkbench so items persist across tab switches
@@ -41,6 +45,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
   selectedCategory,
   onSelectCategory,
   selectedTable,
+  autoOpenPayment = false,
   onPrintReceipt,
   onHoldBill,
   cartItems,
@@ -52,15 +57,37 @@ export const BillingTab: React.FC<BillingTabProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
-  const [assignedArea, setAssignedArea] = useState<string>('Main Dining');
-  const [paymentMethod, setPaymentMethod] = useState<'cash' | 'card' | 'upi'>('cash');
+  const [paymentMethod, setPaymentMethod] = useState<'cash' | 'card' | 'upi'>('upi');
   const [discountPercent, setDiscountPercent] = useState<number>(0);
   const [isProcessing, setIsProcessing] = useState(false);
   const [notification, setNotification] = useState<string | null>(null);
 
-  // KOT Modal & Notes state
+  // Modal States
   const [showKotModal, setShowKotModal] = useState(false);
+  const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [kotNotes, setKotNotes] = useState('');
+
+  // Auto Open Payment Modal if requested from Occupied Table Modal
+  useEffect(() => {
+    if (autoOpenPayment) {
+      setShowPaymentModal(true);
+    }
+  }, [autoOpenPayment]);
+
+  // Load customer name and phone if pending order changes
+  useEffect(() => {
+    if (pendingOrder) {
+      if (pendingOrder.customerName && pendingOrder.customerName !== 'Walk-in' && pendingOrder.customerName !== 'Walk-in Guest') {
+        setCustomerName(pendingOrder.customerName);
+      } else {
+        setCustomerName('');
+      }
+      setCustomerPhone(pendingOrder.customerPhone || '');
+    } else {
+      setCustomerName('');
+      setCustomerPhone('');
+    }
+  }, [pendingOrder]);
 
   // Filter Menu Items by Category and Search Query
   const filteredMenuItems = menuItems.filter((item) => {
@@ -119,6 +146,11 @@ export const BillingTab: React.FC<BillingTabProps> = ({
   const taxableAmount = subtotal - discountAmount;
   const tax = taxableAmount * 0.05; // 5% GST
   const grandTotal = Math.round(taxableAmount + tax);
+
+  // KOT calculations using HEAD state
+  const hasSentItems = cartItems.some((i) => i.sentToKitchen);
+  const unsentItems = cartItems.filter((i) => !i.sentToKitchen);
+  const kotNumber = hasSentItems ? 2 : 1;
 
   const handleCheckout = async () => {
     if (cartItems.length === 0) return;
@@ -179,6 +211,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
       setCustomerName('');
       setCustomerPhone('');
       setDiscountPercent(0);
+      setShowPaymentModal(false);
     } catch (err) {
       console.error(err);
       setNotification('❌ Failed to process bill. Please try again.');
@@ -208,7 +241,8 @@ export const BillingTab: React.FC<BillingTabProps> = ({
 
             <div className="text-xs text-vscode-muted flex items-center gap-1.5">
               <span>Table:</span>
-              <span className="bg-vscode-accent text-white px-2 py-0.5 rounded font-mono font-bold">
+              <span className="bg-vscode-accent text-white px-2.5 py-0.5 rounded font-mono font-bold flex items-center gap-1">
+                <Utensils size={12} />
                 {selectedTable || 'Takeaway'}
               </span>
             </div>
@@ -247,7 +281,6 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                     : `No items registered under category "${selectedCategory}"`}
                 </p>
               </div>
-
             </div>
           ) : (
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
@@ -293,7 +326,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
         <div className="h-11 px-4 border-b border-vscode-border flex items-center justify-between font-semibold text-xs text-vscode-text">
           <div className="flex items-center gap-2">
             <Utensils size={15} className="text-vscode-statusbar" />
-            <span>CURRENT BILL ORDER</span>
+            <span>CURRENT BILL ORDER: <strong className="text-emerald-400 font-mono">{selectedTable || 'Takeaway'}</strong></span>
           </div>
           <span className="bg-vscode-input text-vscode-text border border-vscode-border px-2 py-0.5 rounded text-[11px]">
             {cartItems.reduce((acc, i) => acc + i.quantity, 0)} Items
@@ -333,8 +366,8 @@ export const BillingTab: React.FC<BillingTabProps> = ({
           {cartItems.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-vscode-muted text-xs space-y-2">
               <Utensils size={32} className="opacity-40" />
-              <p>No items added to current bill</p>
-              <p className="text-[10px] text-vscode-muted">Click any menu item to add</p>
+              <p>No items added to bill for {selectedTable || 'Takeaway'}</p>
+              <p className="text-[10px] text-vscode-muted">Click any menu item on left to add</p>
             </div>
           ) : (
             <div className="space-y-4">
@@ -448,6 +481,16 @@ export const BillingTab: React.FC<BillingTabProps> = ({
           {/* Payment Method Selector */}
           <div className="grid grid-cols-3 gap-1.5 pt-1">
             <button
+              onClick={() => setPaymentMethod('upi')}
+              className={`py-1.5 px-2 rounded border flex items-center justify-center gap-1 text-xs font-medium transition-colors ${
+                paymentMethod === 'upi'
+                  ? 'bg-vscode-accent border-vscode-statusbar text-white shadow-sm'
+                  : 'bg-vscode-input border-vscode-border text-vscode-muted hover:text-vscode-text'
+              }`}
+            >
+              <QrCode size={13} /> UPI QR
+            </button>
+            <button
               onClick={() => setPaymentMethod('cash')}
               className={`py-1.5 px-2 rounded border flex items-center justify-center gap-1 text-xs font-medium transition-colors ${
                 paymentMethod === 'cash'
@@ -456,16 +499,6 @@ export const BillingTab: React.FC<BillingTabProps> = ({
               }`}
             >
               <Banknote size={13} /> Cash
-            </button>
-            <button
-              onClick={() => setPaymentMethod('upi')}
-              className={`py-1.5 px-2 rounded border flex items-center justify-center gap-1 text-xs font-medium transition-colors ${
-                paymentMethod === 'upi'
-                  ? 'bg-vscode-accent border-vscode-statusbar text-white shadow-sm'
-                  : 'bg-vscode-input border-vscode-border text-vscode-muted hover:text-vscode-text'
-              }`}
-            >
-              <QrCode size={13} /> UPI
             </button>
             <button
               onClick={() => setPaymentMethod('card')}
@@ -484,13 +517,18 @@ export const BillingTab: React.FC<BillingTabProps> = ({
             <button
               onClick={() => setShowKotModal(true)}
               disabled={!cartItems.some((i) => !i.sentToKitchen)}
-              className="flex-1 bg-amber-600 hover:bg-amber-500 disabled:opacity-40 disabled:cursor-not-allowed text-white py-2 rounded font-medium text-xs flex items-center justify-center gap-1.5 shadow-md transition-colors"
+              className="flex-1 bg-amber-600 hover:bg-amber-500 disabled:opacity-40 disabled:cursor-not-allowed text-white py-2 rounded font-medium text-xs flex items-center justify-center gap-1.5 shadow-md transition-colors relative"
               title={cartItems.some((i) => !i.sentToKitchen) ? "Send new items to kitchen" : "No unsent items in cart"}
             >
-              <ChefHat size={15} /> KITCHEN RECEIPT (KOT)
+              <ChefHat size={15} /> KITCHEN (KOT)
+              {cartItems.some((i) => i.sentToKitchen) && cartItems.filter((i) => !i.sentToKitchen).length > 0 && (
+                <span className="bg-emerald-500 text-black text-[9px] font-black px-1.5 py-0.2 rounded-full absolute -top-1.5 -right-1 shadow">
+                  +{cartItems.filter((i) => !i.sentToKitchen).length} New
+                </span>
+              )}
             </button>
             <button
-              onClick={handleCheckout}
+              onClick={() => setShowPaymentModal(true)}
               disabled={cartItems.length === 0 || isProcessing}
               className="flex-[2] bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white py-2 rounded font-bold text-xs flex items-center justify-center gap-1.5 shadow-md transition-all"
             >
@@ -500,96 +538,132 @@ export const BillingTab: React.FC<BillingTabProps> = ({
         </div>
       </div>
 
+      {/* PAYMENT & PRINT RECEIPT SLIP MODAL WITH QR CODE */}
+      <PaymentReceiptModal
+        isOpen={showPaymentModal}
+        onClose={() => setShowPaymentModal(false)}
+        onConfirmPrint={handleCheckout}
+        tableNumber={selectedTable || 'Takeaway'}
+        customerName={customerName}
+        customerPhone={customerPhone}
+        items={cartItems}
+        subtotal={subtotal}
+        tax={tax}
+        discountAmount={discountAmount}
+        grandTotal={grandTotal}
+        paymentMethod={paymentMethod}
+        onPaymentMethodChange={setPaymentMethod}
+        isProcessing={isProcessing}
+      />
+
       {/* KITCHEN ORDER TICKET (KOT) DETAILED RECEIPT MODAL */}
       {showKotModal && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 select-none">
-          <div className="bg-vscode-sidebar border border-vscode-border rounded-xl shadow-2xl w-full max-w-md flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+          <div className="bg-vscode-sidebar border border-vscode-border rounded-xl shadow-2xl w-full max-w-sm overflow-hidden animate-in fade-in zoom-in-95 duration-150 text-vscode-text">
             {/* Modal Header */}
-            <div className="bg-amber-600 text-white px-4 py-3 flex items-center justify-between shadow-sm">
+            <div className="bg-amber-600 text-white px-4 py-3 flex items-center justify-between shadow-md">
               <div className="flex items-center gap-2">
                 <ChefHat size={20} className="animate-bounce" />
                 <div>
-                  <h3 className="font-bold text-sm">KITCHEN RECEIPT (KOT)</h3>
-                  <p className="text-[10px] text-amber-100 font-mono">Kitchen Order Ticket Preview & Print</p>
+                  <h3 className="font-bold text-sm">
+                    KITCHEN RECEIPT (KOT #{kotNumber})
+                  </h3>
+                  <p className="text-[10px] text-amber-100 font-mono">
+                    {hasSentItems
+                      ? 'Printing New / Updated Items Only'
+                      : 'Initial Kitchen Order Ticket Preview'}
+                  </p>
                 </div>
               </div>
               <button
                 onClick={() => setShowKotModal(false)}
-                className="p-1 rounded hover:bg-amber-700/80 text-amber-100 hover:text-white transition-colors"
+                className="text-white/80 hover:text-white hover:bg-amber-700 p-1 rounded transition-colors"
               >
-                <X size={18} />
+                <X size={16} />
               </button>
             </div>
 
             {/* Thermal Slip Content Preview */}
             <div className="p-4 overflow-y-auto max-h-[65vh]">
-              <div className="bg-white text-black p-5 rounded-lg border-2 border-dashed border-gray-300 font-mono text-xs shadow-inner space-y-3">
-                {/* Receipt Title & Info */}
-                <div className="text-center border-b border-black pb-2 space-y-0.5">
-                  <div className="font-black text-base tracking-wider uppercase">*** KITCHEN COPY (KOT) ***</div>
-                  <div className="text-[11px] font-bold text-gray-700">ROYAL PALACE RESTAURANT</div>
-                  <div className="text-[10px] text-gray-500">{new Date().toLocaleString()}</div>
+              {unsentItems.length === 0 && hasSentItems ? (
+                <div className="bg-amber-950/60 border border-amber-500/60 p-4 rounded-lg text-amber-200 text-xs space-y-2 text-center my-2">
+                  <AlertCircle size={24} className="mx-auto text-amber-400" />
+                  <p className="font-bold">No New Items Added to Table {selectedTable}</p>
+                  <p className="text-[11px] text-amber-300/80">
+                    All items in current bill were already sent to kitchen in KOT #{kotNumber - 1}.
+                  </p>
                 </div>
-
-                <div className="grid grid-cols-2 gap-2 text-[11px] py-1 border-b border-dashed border-gray-300">
-                  <div>
-                    <span className="text-gray-500">TABLE/TYPE:</span>
-                    <div className="font-black text-sm text-black">{selectedTable || 'Takeaway'}</div>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-gray-500">KOT TICKET #:</span>
-                    <div className="font-bold text-black font-mono">{`KOT-${Date.now().toString().slice(-4)}`}</div>
-                  </div>
-                  {customerName && (
-                    <div className="col-span-2">
-                      <span className="text-gray-500">GUEST NAME: </span>
-                      <span className="font-semibold text-black">{customerName}</span>
+              ) : (
+                <div className="bg-white text-black p-5 rounded-lg border-2 border-dashed border-gray-300 font-mono text-xs shadow-inner space-y-3">
+                  {/* Receipt Title & Info */}
+                  <div className="text-center border-b border-black pb-2 space-y-0.5">
+                    <div className="font-black text-xs tracking-wider uppercase text-red-600">
+                      {hasSentItems
+                        ? `*** KITCHEN COPY (KOT #${kotNumber} - NEW ITEMS ONLY) ***`
+                        : `*** KITCHEN COPY (KOT #1 - INITIAL ORDER) ***`}
                     </div>
-                  )}
-                </div>
-
-                {/* Items & Quantity Detailed Table */}
-                <div className="space-y-2 py-1">
-                  <div className="flex justify-between text-[11px] font-bold border-b border-black pb-1">
-                    <span>NEW MENU ITEM</span>
-                    <span>QTY</span>
+                    <div className="text-[11px] font-bold text-gray-700">ROYAL PALACE RESTAURANT</div>
+                    <div className="text-[10px] text-gray-500">{new Date().toLocaleString()}</div>
                   </div>
 
-                  {cartItems
-                    .filter((item) => !item.sentToKitchen)
-                    .map((item, idx) => (
+                  <div className="grid grid-cols-2 gap-2 text-[11px] py-1 border-b border-dashed border-gray-300">
+                    <div>
+                      <span className="text-gray-500">TABLE/TYPE:</span>
+                      <div className="font-black text-sm text-black">{selectedTable || 'Takeaway'}</div>
+                    </div>
+                    <div className="text-right">
+                      <span className="text-gray-500">KOT TICKET #:</span>
+                      <div className="font-bold text-black font-mono">{`KOT-${kotNumber}-${Date.now().toString().slice(-4)}`}</div>
+                    </div>
+                    {customerName && (
+                      <div className="col-span-2">
+                        <span className="text-gray-500">GUEST NAME: </span>
+                        <span className="font-semibold text-black">{customerName}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Items & Quantity Detailed Table */}
+                  <div className="space-y-2 py-1">
+                    <div className="flex justify-between text-[11px] font-bold border-b border-black pb-1">
+                      <span>NEW MENU ITEM(S) TO PREPARE</span>
+                      <span>QTY</span>
+                    </div>
+
+                    {unsentItems.map((item, idx) => (
                       <div key={item.id || idx} className="flex justify-between items-center py-1 border-b border-gray-200">
                         <div className="pr-2">
                           <div className="font-extrabold text-sm text-black leading-tight">{item.name}</div>
-                          <div className="text-[10px] text-gray-500">Item #{idx + 1}</div>
+                          <div className="text-[10px] text-emerald-700 font-bold">NEW ITEM ADDITION</div>
                         </div>
                         <div className="bg-black text-white px-2.5 py-1 rounded font-black text-sm tracking-widest whitespace-nowrap">
                           x{item.quantity}
                         </div>
                       </div>
                     ))}
-                </div>
-
-                {/* Total Item Count */}
-                <div className="flex justify-between font-bold border-t border-black pt-2 text-xs">
-                  <span>TOTAL NEW ITEMS IN KOT:</span>
-                  <span className="font-black text-sm">
-                    {cartItems.filter((i) => !i.sentToKitchen).reduce((acc, i) => acc + i.quantity, 0)}
-                  </span>
-                </div>
-
-                {/* Special Instructions Note Display */}
-                {kotNotes && (
-                  <div className="bg-amber-50 border border-amber-300 p-2 rounded text-amber-900 text-[11px] mt-2">
-                    <span className="font-bold">INSTRUCTIONS: </span>
-                    <span>{kotNotes}</span>
                   </div>
-                )}
 
-                <div className="text-center text-[10px] text-gray-500 border-t border-dashed border-gray-300 pt-2 italic">
-                  DO NOT COLLECT PAYMENT WITH THIS SLIP
+                  {/* Total Item Count */}
+                  <div className="flex justify-between font-bold border-t border-black pt-2 text-xs">
+                    <span>ITEMS IN THIS KOT TICKET:</span>
+                    <span className="font-black text-sm">
+                      {unsentItems.reduce((acc, i) => acc + i.quantity, 0)}
+                    </span>
+                  </div>
+
+                  {/* Special Instructions Note Display */}
+                  {kotNotes && (
+                    <div className="bg-amber-50 border border-amber-300 p-2 rounded text-amber-900 text-[11px] mt-2">
+                      <span className="font-bold">INSTRUCTIONS: </span>
+                      <span>{kotNotes}</span>
+                    </div>
+                  )}
+
+                  <div className="text-center text-[10px] text-gray-500 border-t border-dashed border-gray-300 pt-2 italic">
+                    DO NOT COLLECT PAYMENT WITH THIS SLIP
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* Kitchen Special Notes Input */}
               <div className="mt-4 space-y-1.5">
@@ -626,7 +700,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                 }}
                 className="flex-1 bg-amber-600 hover:bg-amber-500 text-white py-2 px-3 rounded text-xs font-bold flex items-center justify-center gap-1.5 shadow-md transition-colors"
               >
-                <Printer size={15} /> PRINT KOT & SEND TO KITCHEN
+                <Printer size={15} /> PRINT KOT #{kotNumber} & SEND TO KITCHEN
               </button>
               <button
                 onClick={() => setShowKotModal(false)}

@@ -9,6 +9,7 @@ export interface TabItem {
   selectedTable?: string;
   /** Populated when opening an occupied table — pre-loads cart with items marked sentToKitchen */
   initialPendingOrder?: Order;
+  autoOpenPayment?: boolean;
 }
 
 interface TabbedWorkbenchProps {
@@ -225,6 +226,7 @@ export const TabbedWorkbench: React.FC<TabbedWorkbenchProps> = ({
             selectedCategory={selectedCategory}
             onSelectCategory={onSelectCategory}
             selectedTable={tab.selectedTable}
+            autoOpenPayment={tab.autoOpenPayment}
             onPrintReceipt={onPrintReceipt}
             onHoldBill={onHoldBill}
             cartItems={getCartForTab(tab.id)}

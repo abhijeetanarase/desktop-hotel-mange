@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { Grid, Users, Plus, Sparkles, Edit3, X, Check, Trash2 } from 'lucide-react';
-import { TableArea } from '../../types/electron';
+import { TableArea, OrderItem } from '../../types/electron';
 import { BulkTableGeneratorView } from './BulkTableGeneratorView';
+import { OccupiedTableModal } from './OccupiedTableModal';
 
 interface TablesFloorMapViewProps {
   tables: TableArea[];
-  onOpenTableBill: (tableName: string) => void;
+  onOpenTableBill: (tableName: string, autoOpenPayment?: boolean) => void;
   onAddTable: (table: Omit<TableArea, 'id' | 'status'>) => void;
   onBulkAddTables: (tables: Omit<TableArea, 'id' | 'status'>[]) => void;
   onDeleteTable: (id: string) => void;
@@ -13,6 +14,8 @@ interface TablesFloorMapViewProps {
   onBulkDeleteTables?: (ids: string[]) => void;
   onUpdateTableStatus?: (identifier: string, status: TableArea['status']) => void;
   initialMode?: 'floormap' | 'bulk';
+  activeTableOrders?: Record<string, { items: OrderItem[]; customerName?: string; customerPhone?: string }>;
+  onCleanTable?: (tableName: string) => void;
 }
 
 export const TablesFloorMapView: React.FC<TablesFloorMapViewProps> = ({
@@ -25,6 +28,8 @@ export const TablesFloorMapView: React.FC<TablesFloorMapViewProps> = ({
   onBulkDeleteTables,
   onUpdateTableStatus,
   initialMode = 'floormap',
+  activeTableOrders,
+  onCleanTable,
 }) => {
   const [viewMode, setViewMode] = useState<'floormap' | 'bulk'>(initialMode);
 
@@ -42,6 +47,9 @@ export const TablesFloorMapView: React.FC<TablesFloorMapViewProps> = ({
 
   // Dirty table clean popup state
   const [dirtyPopupId, setDirtyPopupId] = useState<string | null>(null);
+
+  // Occupied table action modal state
+  const [selectedOccupiedTable, setSelectedOccupiedTable] = useState<TableArea | null>(null);
 
   const areas = ['All', ...Array.from(new Set(tables.map((t) => t.area)))];
   const filteredTables = tables.filter(
@@ -279,6 +287,8 @@ export const TablesFloorMapView: React.FC<TablesFloorMapViewProps> = ({
                 if (isDirty) {
                   // Show clean popup instead of opening bill
                   setDirtyPopupId(table.id);
+                } else if (table.status === 'occupied') {
+                  setSelectedOccupiedTable(table);
                 } else {
                   onOpenTableBill(table.name);
                 }
@@ -330,6 +340,35 @@ export const TablesFloorMapView: React.FC<TablesFloorMapViewProps> = ({
           );
         })}
       </div>
+
+      {/* OCCUPIED TABLE ACTIONS MODAL */}
+      <OccupiedTableModal
+        isOpen={!!selectedOccupiedTable}
+        onClose={() => setSelectedOccupiedTable(null)}
+        table={selectedOccupiedTable}
+        activeOrder={selectedOccupiedTable ? activeTableOrders?.[selectedOccupiedTable.name] : null}
+        onAddOrders={() => {
+          if (selectedOccupiedTable) {
+            onOpenTableBill(selectedOccupiedTable.name, false);
+            setSelectedOccupiedTable(null);
+          }
+        }}
+        onReviewOrders={() => {
+          // Handled inside OccupiedTableModal
+        }}
+        onPrintFinalBill={() => {
+          if (selectedOccupiedTable) {
+            onOpenTableBill(selectedOccupiedTable.name, true);
+            setSelectedOccupiedTable(null);
+          }
+        }}
+        onCleanTable={() => {
+          if (selectedOccupiedTable && onCleanTable) {
+            onCleanTable(selectedOccupiedTable.name);
+            setSelectedOccupiedTable(null);
+          }
+        }}
+      />
     </div>
   );
 };

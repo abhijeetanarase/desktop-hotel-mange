@@ -93,11 +93,31 @@ export function App() {
     } catch (e) {}
     return DEFAULT_MENU_ITEMS;
   });
-
   const [tables, setTables] = useState<TableArea[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [initialDataLoaded, setInitialDataLoaded] = useState(false);
   const [isInitialLoadComplete, setIsInitialLoadComplete] = useState(false);
+
+  // Dynamically compute activeTableOrders map from the database orders state
+  const activeTableOrders = React.useMemo(() => {
+    const map: Record<string, { items: OrderItem[]; customerName?: string; customerPhone?: string; sentKotItems?: Record<string, number>; kotCount?: number }> = {};
+    orders.forEach((o) => {
+      if (o.tableNumber && o.tableNumber !== 'Takeaway' && (o.status === 'pending' || o.status === 'open')) {
+        const sentKotItems: Record<string, number> = {};
+        o.items.forEach((item) => {
+          sentKotItems[item.productId] = (sentKotItems[item.productId] || 0) + item.quantity;
+        });
+        map[o.tableNumber] = {
+          items: o.items.map((item) => ({ ...item, sentToKitchen: true })),
+          customerName: o.customerName,
+          customerPhone: o.customerPhone,
+          sentKotItems,
+          kotCount: 1,
+        };
+      }
+    });
+    return map;
+  }, [orders]);
 
   // System states
   const [printerConfig, setPrinterConfig] = useState<PrinterConfig>({
@@ -211,6 +231,25 @@ export function App() {
         }
       } catch (err) {
         console.warn('Next.js Cloud Sync API unreached. Operating in Offline Mode.');
+      }
+    }
+  };
+
+  // Active Table Order Handlers
+  const handleCleanTable = async (tableName: string) => {
+    // 1. Mark table as available in database and state
+    await handleUpdateTableStatus(tableName, 'available');
+    
+    // 2. If there is an active pending order for this table, cancel/delete it in the database
+    const pendingOrder = orders.find((o) => o.tableNumber === tableName && (o.status === 'pending' || o.status === 'open'));
+    if (pendingOrder && pendingOrder.id) {
+      if (window.electronAPI) {
+        await window.electronAPI.updateOrder(pendingOrder.id, {
+          ...pendingOrder,
+          status: 'cancelled',
+        });
+        const ords = await window.electronAPI.getOrders();
+        setOrders(ords);
       }
     }
   };
@@ -718,12 +757,21 @@ export function App() {
               tables={tables}
               initialMode={tableMode}
               onUpdateTableStatus={handleUpdateTableStatus}
-              onOpenTableBill={(tableName) => {
+              activeTableOrders={activeTableOrders}
+              onCleanTable={handleCleanTable}
+              onOpenTableBill={(tableName, autoPayment) => {
                 setSelectedTable(tableName);
                 setActiveView('pos');
                 // Open new or select tab with this table
                 const existing = tabs.find((t) => t.selectedTable === tableName);
                 if (existing) {
+                  setTabs((prev) =>
+                    prev.map((t) =>
+                      t.id === existing.id
+                        ? { ...t, autoOpenPayment: autoPayment || false }
+                        : t
+                    )
+                  );
                   setActiveTabId(existing.id);
                 } else {
                   const newId = `tab-${Date.now()}`;
@@ -733,7 +781,8 @@ export function App() {
                       id: newId, 
                       title: `Bill (${tableName})`, 
                       selectedTable: tableName,
-                      initialPendingOrder: pendingOrder 
+                      initialPendingOrder: pendingOrder,
+                      autoOpenPayment: autoPayment || false
                     },
                     ...prev,
                   ]);
