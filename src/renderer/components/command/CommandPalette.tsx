@@ -8,7 +8,9 @@ import {
   UtensilsCrossed,
   Sparkles,
   Command,
-  Palette
+  Palette,
+  CreditCard,
+  Building2
 } from 'lucide-react';
 import { MenuItem } from '../../types/electron';
 
@@ -45,9 +47,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
   const commands = [
     { id: 'new_tab', title: 'POS: Open New Billing Tab', category: 'General', icon: Sparkles, shortcut: 'Cmd+T' },
-    { id: 'trigger_sync', title: 'MongoDB Sync: Push Offline Outbox Queue', category: 'Sync', icon: RefreshCw, shortcut: 'Cmd+S' },
+    { id: 'trigger_sync', title: 'Cloud Sync: Upload Offline Records Now', category: 'Sync', icon: RefreshCw, shortcut: 'Cmd+S' },
     { id: 'view_hardware', title: 'Hardware: Configure Wi-Fi / USB / Bluetooth Printer', category: 'Hardware', icon: Printer },
-    { id: 'view_license', title: 'License: Check Hardware Machine ID & Subscription', category: 'System', icon: KeyRound },
+    { id: 'view_license', title: 'Subscriptions: View Active Plan & Upgrade Options', category: 'System', icon: CreditCard },
+    { id: 'view_profile', title: 'Profile: Edit Hotel Name, Contact Details & UPI ID', category: 'Settings', icon: Building2, shortcut: 'Cmd+8' },
     { id: 'view_theme', title: 'Theme: Customize UI Color Palette & Appearance', category: 'Appearance', icon: Palette, shortcut: 'Cmd+7' },
   ];
 

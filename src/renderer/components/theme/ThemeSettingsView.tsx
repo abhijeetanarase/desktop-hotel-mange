@@ -42,7 +42,7 @@ export const THEME_VARIABLES: Record<AppTheme, Record<string, string>> = {
     '--vscode-border': '#d0d7de',
     '--vscode-text': '#1f2328',
     '--vscode-muted': '#656d76',
-    '--vscode-input': '#ffffff',
+    '--vscode-input': '#f8fafe',
     '--vscode-hover': '#eaeef2',
     '--vscode-selection': '#0969da',
   },
@@ -51,7 +51,7 @@ export const THEME_VARIABLES: Record<AppTheme, Record<string, string>> = {
 export const THEME_PRESETS: ThemePreset[] = [
   {
     id: 'vscode-high-contrast',
-    name: 'VS Code High Contrast Dark (Black)',
+    name: 'High Contrast Dark Theme (Black)',
     category: 'Dark',
     bgEditor: '#000000',
     bgSidebar: '#111111',

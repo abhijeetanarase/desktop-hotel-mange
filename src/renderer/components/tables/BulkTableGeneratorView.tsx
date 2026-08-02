@@ -233,7 +233,7 @@ export const BulkTableGeneratorView: React.FC<BulkTableGeneratorViewProps> = ({
   });
 
   return (
-    <div className="flex-1 h-full p-6 bg-vscode-editor text-vscode-text space-y-4 flex flex-col overflow-hidden min-h-0 select-none">
+    <div className="flex-1 p-6 bg-vscode-editor text-vscode-text space-y-4 flex flex-col overflow-hidden min-h-0 select-none w-full">
       {/* Success Notification Banner */}
       {successMsg && (
         <div className="bg-vscode-selection/40 border border-vscode-statusbar text-vscode-text px-4 py-2.5 rounded-xl flex items-center justify-between text-xs font-bold animate-in fade-in duration-200 flex-shrink-0">
@@ -250,7 +250,7 @@ export const BulkTableGeneratorView: React.FC<BulkTableGeneratorViewProps> = ({
       {/* Main 2-Column Layout */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6 flex-1 min-h-0 overflow-hidden items-stretch">
         {/* Left Column: Bulk Area & Table Setup (when generatedTables === null) OR Layout Summary (when generatedTables !== null) */}
-        <div className="md:col-span-1 space-y-5 overflow-y-auto max-h-full pr-1 flex-shrink-0">
+        <div className="md:col-span-1 space-y-5 overflow-y-auto max-h-full pr-1 flex-shrink-0 min-h-0">
           {!generatedTables ? (
             /* SETUP CARD 1: Bulk Area & Table Setup */
             <div className="bg-vscode-sidebar border border-vscode-border shadow-xl rounded-2xl overflow-hidden">
@@ -446,16 +446,19 @@ export const BulkTableGeneratorView: React.FC<BulkTableGeneratorViewProps> = ({
           )}
 
           {/* Add Single Table Box */}
-          <div className="bg-vscode-sidebar border border-vscode-border shadow-md rounded-2xl overflow-hidden">
-            <div className="border-b border-vscode-border bg-vscode-input/20 px-5 py-3">
-              <h3 className="text-xs font-bold text-vscode-text uppercase tracking-wider flex items-center gap-2">
-                <Plus size={14} className="text-vscode-statusbar" />
-                Add Single Custom Table
+          <div className="bg-vscode-sidebar border border-vscode-border shadow-xl rounded-2xl overflow-hidden">
+            <div className="border-b border-vscode-border bg-vscode-input/30 px-5 py-4">
+              <h3 className="text-sm font-bold text-vscode-text flex items-center gap-2">
+                <Utensils className="h-4 w-4 text-vscode-statusbar animate-pulse" />
+                Single Table Registration
               </h3>
+              <p className="text-xs text-vscode-muted mt-0.5">
+                Register an individual table with custom capacity.
+              </p>
             </div>
-            <form onSubmit={handleAddSingle} className="p-4 space-y-3">
+            <form onSubmit={handleAddSingle} className="p-5 space-y-4">
               <div>
-                <label className="text-[10px] font-bold uppercase tracking-wider text-vscode-muted block mb-1">
+                <label className="text-[11px] font-bold uppercase tracking-wider text-vscode-muted block mb-1.5">
                   Table Identifier
                 </label>
                 <input
@@ -463,31 +466,79 @@ export const BulkTableGeneratorView: React.FC<BulkTableGeneratorViewProps> = ({
                   placeholder="e.g. VIP-01, Rooftop-A"
                   value={singleName}
                   onChange={(e) => setSingleName(e.target.value)}
-                  className="w-full bg-vscode-input text-vscode-text border border-vscode-border rounded-xl px-3 py-1.5 text-xs font-mono font-bold focus:outline-none focus:border-vscode-statusbar"
+                  className="w-full h-10 bg-vscode-input text-vscode-text border border-vscode-border rounded-xl px-3 text-sm font-mono font-bold focus:outline-none focus:border-vscode-statusbar"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="text-[10px] font-bold uppercase tracking-wider text-vscode-muted block mb-1">
-                    Area
-                  </label>
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-bold uppercase tracking-wider text-vscode-muted block">
+                  Section / Area
+                </label>
+                {!isCustomArea ? (
                   <select
                     value={singleArea}
-                    onChange={(e) => setSingleArea(e.target.value)}
-                    className="w-full bg-vscode-input text-vscode-text border border-vscode-border rounded-xl px-2.5 py-1.5 text-xs focus:outline-none focus:border-vscode-statusbar"
+                    onChange={(e) => {
+                      if (e.target.value === '__new__') {
+                        setIsCustomArea(true);
+                      } else {
+                        setSingleArea(e.target.value);
+                        setBulkArea(e.target.value);
+                      }
+                    }}
+                    className="w-full h-10 bg-vscode-input text-vscode-text border border-vscode-border rounded-xl px-3 text-sm font-semibold focus:outline-none focus:border-vscode-statusbar"
                   >
                     {existingSections.map((sec) => (
                       <option key={sec} value={sec}>
                         {sec}
                       </option>
                     ))}
+                    <option value="__new__" className="font-bold text-vscode-statusbar">
+                      + Create New Area...
+                    </option>
                   </select>
-                </div>
-                <div>
-                  <label className="text-[10px] font-bold uppercase tracking-wider text-vscode-muted block mb-1">
+                ) : (
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      placeholder="e.g. Terrace, Main Hall"
+                      value={customArea}
+                      onChange={(e) => setCustomArea(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleCreateNewSection(customArea);
+                        } else if (e.key === 'Escape') {
+                          setIsCustomArea(false);
+                        }
+                      }}
+                      autoFocus
+                      className="h-10 flex-1 bg-vscode-input text-vscode-text rounded-xl border border-vscode-statusbar px-3 text-sm font-medium focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleCreateNewSection(customArea)}
+                      className="h-10 px-3 bg-vscode-accent hover:bg-vscode-statusbar text-white rounded-xl text-xs font-bold whitespace-nowrap border border-vscode-statusbar"
+                    >
+                      Add
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsCustomArea(false);
+                        setCustomArea('');
+                      }}
+                      className="h-10 px-3 bg-vscode-input hover:bg-vscode-hover text-vscode-muted hover:text-vscode-text rounded-xl border border-vscode-border text-xs font-semibold"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
+              </div>
+              <div className="space-y-1.5">
+                <div className="flex justify-between items-center">
+                  <label className="text-[11px] font-bold uppercase tracking-wider text-vscode-muted">
                     Seats / Capacity
                   </label>
-                  <div className="flex items-center justify-between bg-vscode-input border border-vscode-border rounded-xl p-0.5 h-8">
+                  <div className="flex items-center gap-1.5 bg-vscode-input px-2 py-1 border border-vscode-border rounded-xl">
                     <button
                       type="button"
                       onClick={() => setSingleCapacity(Math.max(1, singleCapacity - 1))}
@@ -496,7 +547,7 @@ export const BulkTableGeneratorView: React.FC<BulkTableGeneratorViewProps> = ({
                     >
                       -
                     </button>
-                    <span className="font-mono font-bold text-xs text-vscode-text">
+                    <span className="font-mono text-xs font-bold text-vscode-text px-1">
                       {singleCapacity} Seats
                     </span>
                     <button
@@ -510,21 +561,24 @@ export const BulkTableGeneratorView: React.FC<BulkTableGeneratorViewProps> = ({
                   </div>
                 </div>
               </div>
-              <button
-                type="submit"
-                className="w-full h-8 rounded-xl bg-vscode-input hover:bg-vscode-accent hover:text-white text-vscode-text font-bold text-xs uppercase tracking-wider border border-vscode-border transition-colors mt-2"
-              >
-                + Register Single Table
-              </button>
+              <div className="pt-2">
+                <button
+                  type="submit"
+                  className="w-full h-10 rounded-xl bg-vscode-accent hover:bg-vscode-statusbar text-white font-bold uppercase tracking-wider text-xs shadow-md transition-all flex items-center justify-center gap-2 border border-vscode-statusbar active:scale-98"
+                >
+                  <Plus size={15} />
+                  Register Single Table
+                </button>
+              </div>
             </form>
           </div>
         </div>
 
         {/* Right Column: Registered Catalog (when generatedTables === null) OR Interactive Layout Editor (when generatedTables !== null) */}
-        <div className="md:col-span-2 space-y-4 flex flex-col flex-1 h-full min-h-0 overflow-hidden">
+        <div className="md:col-span-2 space-y-4 flex flex-col flex-1 min-h-0 overflow-hidden">
           {generatedTables ? (
             /* DRAFT INTERACTIVE LAYOUT EDITOR (After clicking "Generate Layout") */
-            <div className="space-y-4 flex flex-col flex-1 h-full min-h-0 overflow-hidden animate-in fade-in duration-300">
+            <div className="space-y-4 flex flex-col flex-1 min-h-0 overflow-hidden animate-in fade-in duration-300">
               <div className="flex items-center justify-between pb-2 border-b border-vscode-border flex-shrink-0">
                 <div>
                   <h3 className="text-lg font-extrabold text-vscode-text tracking-tight">
@@ -540,11 +594,11 @@ export const BulkTableGeneratorView: React.FC<BulkTableGeneratorViewProps> = ({
               </div>
 
               {/* DRAFT CARDS GRID */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 overflow-y-auto flex-1 pr-1.5 pb-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 overflow-y-auto flex-1 min-h-0 pr-1.5 pb-8">
                 {generatedTables.map((t, idx) => (
                   <div
                     key={t.id}
-                    className="relative overflow-hidden bg-vscode-sidebar backdrop-blur-md p-4 rounded-2xl border border-vscode-border hover:border-vscode-statusbar transition-all duration-300 shadow-md flex flex-col items-center justify-between min-h-[230px] group hover:shadow-lg"
+                    className="relative overflow-hidden bg-vscode-sidebar backdrop-blur-md p-4 rounded-2xl border border-vscode-border hover:border-vscode-statusbar transition-all duration-300 shadow-md flex flex-col items-center justify-between min-h-[230px] h-auto group hover:shadow-lg"
                   >
                     {/* Table Header Label */}
                     <div className="w-full flex justify-between items-center text-[10px] uppercase font-bold tracking-wider text-vscode-muted pb-2 border-b border-vscode-border">
@@ -577,7 +631,7 @@ export const BulkTableGeneratorView: React.FC<BulkTableGeneratorViewProps> = ({
                     </div>
 
                     {/* Capacity Adjuster (- / + buttons) */}
-                    <div className="w-full space-y-1 mt-2">
+                    <div className="w-full space-y-1 mt-2 flex-shrink-0">
                       <div className="flex items-center justify-between bg-vscode-input border border-vscode-border p-0.5 rounded-xl">
                         <button
                           type="button"
@@ -614,7 +668,7 @@ export const BulkTableGeneratorView: React.FC<BulkTableGeneratorViewProps> = ({
             </div>
           ) : (
             /* REGISTERED TABLES CATALOG (Before clicking "Generate Layout") */
-            <div className="space-y-4 flex flex-col flex-1 h-full min-h-0 overflow-hidden animate-in fade-in duration-300">
+            <div className="space-y-4 flex flex-col flex-1 min-h-0 overflow-hidden animate-in fade-in duration-300">
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-2 border-b border-vscode-border flex-shrink-0">
                 <div>
                   <h3 className="text-lg font-extrabold text-vscode-text tracking-tight">
@@ -674,7 +728,7 @@ export const BulkTableGeneratorView: React.FC<BulkTableGeneratorViewProps> = ({
               )}
 
               {/* Registered Tables Cards Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 overflow-y-auto flex-1 pr-1.5 pb-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 overflow-y-auto flex-1 min-h-0 pr-1.5 pb-8">
                 {filteredCatalog.map((tbl) => {
                   const isEditing = editingTableId === tbl.id;
                   const isSelected = selectedIds.has(tbl.id);
@@ -683,7 +737,7 @@ export const BulkTableGeneratorView: React.FC<BulkTableGeneratorViewProps> = ({
                     return (
                       <div
                         key={tbl.id}
-                        className="bg-vscode-sidebar p-4 rounded-2xl border-2 border-vscode-statusbar space-y-3 shadow-lg"
+                        className="bg-vscode-sidebar p-4 rounded-2xl border-2 border-vscode-statusbar space-y-3 shadow-lg flex flex-col justify-between min-h-[180px] h-auto"
                       >
                         <div className="flex items-center justify-between border-b border-vscode-border pb-2">
                           <span className="text-xs font-bold text-vscode-statusbar">Editing Table</span>
@@ -750,7 +804,7 @@ export const BulkTableGeneratorView: React.FC<BulkTableGeneratorViewProps> = ({
                             </div>
                           </div>
                         </div>
-                        <div className="flex gap-2 pt-1">
+                        <div className="flex gap-2 pt-1 flex-shrink-0">
                           <button
                             type="button"
                             onClick={() => saveEditing(tbl.id)}
@@ -773,7 +827,7 @@ export const BulkTableGeneratorView: React.FC<BulkTableGeneratorViewProps> = ({
                   return (
                     <div
                       key={tbl.id}
-                      className={`shadow-md hover:shadow-lg transition-all duration-300 bg-vscode-sidebar border relative overflow-hidden group rounded-2xl flex flex-col justify-between p-4 min-h-[160px] ${
+                      className={`shadow-md hover:shadow-lg transition-all duration-300 bg-vscode-sidebar border relative overflow-hidden group rounded-2xl flex flex-col justify-between p-4 min-h-[180px] h-auto ${
                         isSelected
                           ? 'border-vscode-statusbar bg-vscode-selection/20'
                           : 'border-vscode-border hover:border-vscode-statusbar/60'
@@ -789,7 +843,7 @@ export const BulkTableGeneratorView: React.FC<BulkTableGeneratorViewProps> = ({
                         />
                       </div>
 
-                      <div className="flex justify-between items-start gap-4 pr-6">
+                      <div className="flex justify-between items-start gap-4 pr-6 flex-1">
                         <div className="space-y-1">
                           <span
                             className={`text-[9px] uppercase font-bold px-2.5 py-0.5 rounded-full border tracking-wide inline-block ${
@@ -816,7 +870,7 @@ export const BulkTableGeneratorView: React.FC<BulkTableGeneratorViewProps> = ({
                         </div>
                       </div>
 
-                      <div className="flex justify-between items-center pt-3 border-t border-vscode-border mt-3">
+                      <div className="flex justify-between items-center pt-3 border-t border-vscode-border mt-3 flex-shrink-0">
                         <span className="text-[10px] bg-vscode-input px-2.5 py-0.5 border border-vscode-border rounded-lg font-bold text-vscode-muted">
                           {tbl.capacity || 4} Seats
                         </span>
@@ -825,9 +879,10 @@ export const BulkTableGeneratorView: React.FC<BulkTableGeneratorViewProps> = ({
                           <button
                             type="button"
                             onClick={() => startEditing(tbl)}
-                            className="h-7 px-2.5 rounded-lg border border-vscode-border hover:bg-vscode-hover font-bold text-[10px] uppercase tracking-wider transition-all flex items-center gap-1 text-vscode-text hover:text-white"
+                            title="Edit Table"
+                            className="w-7 h-7 flex items-center justify-center rounded-lg border border-vscode-border hover:bg-vscode-hover transition-all text-vscode-text hover:text-white"
                           >
-                            <Edit3 className="h-3 w-3" /> Edit
+                            <Edit3 className="h-3.5 w-3.5" />
                           </button>
                           <button
                             type="button"
@@ -836,9 +891,10 @@ export const BulkTableGeneratorView: React.FC<BulkTableGeneratorViewProps> = ({
                                 onDeleteTable(tbl.id);
                               }
                             }}
-                            className="h-7 px-2.5 rounded-lg bg-rose-500/10 hover:bg-rose-500 text-rose-400 hover:text-white font-semibold text-[10px] uppercase tracking-wider border border-transparent hover:border-rose-500/20 transition-all flex items-center gap-1"
+                            title="Remove Table"
+                            className="w-7 h-7 flex items-center justify-center rounded-lg bg-rose-500/10 hover:bg-rose-500 text-rose-400 hover:text-white border border-transparent hover:border-rose-500/20 transition-all"
                           >
-                            <Trash2 className="h-3 w-3" /> Remove
+                            <Trash2 className="h-3.5 w-3.5" />
                           </button>
                         </div>
                       </div>

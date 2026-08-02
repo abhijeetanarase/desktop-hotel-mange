@@ -4,6 +4,7 @@ import {
   History, 
   Printer, 
   KeyRound, 
+  CreditCard,
   RefreshCw, 
   Settings,
   Terminal,
@@ -18,10 +19,12 @@ import {
   CalendarCheck,
   Banknote,
   Plus,
-  Utensils
+  Utensils,
+  Building2,
+  LayoutDashboard
 } from 'lucide-react';
 
-export type ActivityView = 'pos' | 'history' | 'hardware' | 'licensing' | 'tables' | 'theme' | 'attendance' | 'salary';
+export type ActivityView = 'dashboard' | 'pos' | 'history' | 'hardware' | 'licensing' | 'tables' | 'theme' | 'attendance' | 'salary' | 'profile';
 
 interface ActivityBarProps {
   activeView: ActivityView;
@@ -45,13 +48,15 @@ export const ActivityBar: React.FC<ActivityBarProps> = ({
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
 
   const navItems = [
+    { id: 'dashboard', icon: LayoutDashboard, label: 'Dashboard Analytics (Cmd+0)' },
     { id: 'tables', icon: Grid, label: 'Table Floor Map (Cmd+1)' },
     { id: 'pos', icon: Receipt, label: 'POS Billing Workbench (Cmd+2)' },
     { id: 'history', icon: History, label: 'Orders & Invoices (Cmd+3)' },
     { id: 'attendance', icon: CalendarCheck, label: 'Staff Attendance Log (Cmd+4)' },
     { id: 'salary', icon: Banknote, label: 'Payroll & Salary Calculator (Cmd+5)' },
     { id: 'hardware', icon: Printer, label: 'Hardware Printers (Cmd+6)' },
-    { id: 'licensing', icon: KeyRound, label: 'License & Subscription (Cmd+7)' },
+    { id: 'licensing', icon: CreditCard, label: 'Subscriptions & Plans (Cmd+7)' },
+    { id: 'profile', icon: Building2, label: 'General Profile & Settings (Cmd+8)' },
     { id: 'theme', icon: Palette, label: 'UI Theme & Appearance (Cmd+9)' },
   ];
 
@@ -121,7 +126,7 @@ export const ActivityBar: React.FC<ActivityBarProps> = ({
                 <h4 className="font-bold text-vscode-text truncate">{authUser?.name || 'Admin Cashier'}</h4>
                 <p className="text-[10px] text-emerald-600 font-medium flex items-center gap-1">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                  {authUser?.restaurantName || 'Next.js Cloud Connected'}
+                  {authUser?.restaurantName || 'Hotel Cloud Connected'}
                 </p>
               </div>
             </div>
@@ -164,7 +169,7 @@ export const ActivityBar: React.FC<ActivityBarProps> = ({
               >
                 <div className="flex items-center gap-2">
                   <LogIn size={14} className="text-emerald-500 group-hover:text-white" />
-                  <span className="font-medium">Sign in to Next.js App...</span>
+                  <span className="font-medium">Sign in to Cloud POS...</span>
                 </div>
                 <ExternalLink size={12} className="text-vscode-muted group-hover:text-white" />
               </button>
@@ -176,8 +181,19 @@ export const ActivityBar: React.FC<ActivityBarProps> = ({
                 }}
                 className="w-full text-left px-2.5 py-1.5 rounded hover:bg-vscode-accent hover:text-white flex items-center gap-2 text-vscode-text transition-colors group"
               >
-                <ShieldCheck size={14} className="text-amber-500 group-hover:text-white" />
-                <span>Manage License & Machine ID</span>
+                <CreditCard size={14} className="text-amber-500 group-hover:text-white" />
+                <span>Manage Subscriptions & Plans</span>
+              </button>
+
+              <button
+                onClick={() => {
+                  setActiveView('profile');
+                  setIsProfileMenuOpen(false);
+                }}
+                className="w-full text-left px-2.5 py-1.5 rounded hover:bg-vscode-accent hover:text-white flex items-center gap-2 text-vscode-text transition-colors group"
+              >
+                <Building2 size={14} className="text-emerald-500 group-hover:text-white" />
+                <span>General Profile & Settings</span>
               </button>
 
               <button
@@ -217,8 +233,8 @@ export const ActivityBar: React.FC<ActivityBarProps> = ({
             </div>
 
             <div className="pt-2 border-t border-vscode-border flex justify-between text-[10px] text-vscode-muted font-mono">
-              <span>Studio POS v1.0</span>
-              <span className="text-emerald-600 font-bold">PRO LICENSE</span>
+              <span>Hotel POS v1.0</span>
+              <span className="text-emerald-600 font-bold">PRO PLAN</span>
             </div>
           </div>
         )}

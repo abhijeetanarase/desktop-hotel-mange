@@ -1,5 +1,5 @@
-import React from 'react';
-import { Utensils, Grid, History, Printer, KeyRound, RefreshCw, Wifi, WifiOff, LayoutGrid } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Utensils, Grid, History, Printer, KeyRound, RefreshCw, Wifi, WifiOff, LayoutGrid, CreditCard, Building2, LayoutDashboard } from 'lucide-react';
 import { ActivityView } from './ActivityBar';
 
 interface NextHeaderProps {
@@ -21,12 +21,33 @@ export const NextHeader: React.FC<NextHeaderProps> = ({
   onToggleLayoutMode,
   layoutMode,
 }) => {
+  const [hotelName, setHotelName] = useState<string>('Hotel Management System');
+
+  useEffect(() => {
+    const updateHotelName = () => {
+      try {
+        const saved = localStorage.getItem('hotel_profile_settings');
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (parsed?.name) {
+            setHotelName(parsed.name);
+          }
+        }
+      } catch {}
+    };
+    updateHotelName();
+    window.addEventListener('storage', updateHotelName);
+    return () => window.removeEventListener('storage', updateHotelName);
+  }, []);
+
   const navTabs = [
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'pos', label: 'POS Billing', icon: Utensils },
     { id: 'tables', label: 'Floor Map', icon: Grid },
     { id: 'history', label: 'Invoices', icon: History },
     { id: 'hardware', label: 'Printers', icon: Printer },
-    { id: 'licensing', label: 'Licensing', icon: KeyRound },
+    { id: 'licensing', label: 'Subscriptions', icon: CreditCard },
+    { id: 'profile', label: 'Profile', icon: Building2 },
     { id: 'sync', label: 'Sync Queue', icon: RefreshCw, badge: pendingSyncCount },
   ];
 
@@ -38,8 +59,8 @@ export const NextHeader: React.FC<NextHeaderProps> = ({
           <Utensils size={20} />
         </div>
         <div>
-          <h1 className="font-bold text-sm leading-tight text-white">Royal Palace Hotel</h1>
-          <span className="text-[10px] text-[#858585] block font-mono">Desktop POS Studio • Next.js Web Theme</span>
+          <h1 className="font-bold text-sm leading-tight text-white">{hotelName}</h1>
+          <span className="text-[10px] text-[#858585] block font-mono">Hotel POS • Standard View</span>
         </div>
       </div>
 
@@ -80,12 +101,12 @@ export const NextHeader: React.FC<NextHeaderProps> = ({
           {isOnline ? (
             <>
               <Wifi size={13} className="text-emerald-400" />
-              <span className="text-emerald-400 font-bold text-[11px]">ONLINE (MongoDB)</span>
+              <span className="text-emerald-400 font-bold text-[11px]">ONLINE (Cloud Connected)</span>
             </>
           ) : (
             <>
               <WifiOff size={13} className="text-amber-400" />
-              <span className="text-amber-400 font-bold text-[11px]">OFFLINE (SQLite)</span>
+              <span className="text-amber-400 font-bold text-[11px]">OFFLINE (Local Storage)</span>
             </>
           )}
         </button>
@@ -97,7 +118,7 @@ export const NextHeader: React.FC<NextHeaderProps> = ({
           title="Switch Layout Style"
         >
           <LayoutGrid size={14} />
-          <span>Switch to VS Code IDE Layout</span>
+          <span>Switch to Compact View</span>
         </button>
       </div>
     </header>

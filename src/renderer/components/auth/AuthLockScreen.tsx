@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { LogIn, Terminal, RefreshCw, ShieldCheck } from 'lucide-react';
+import { LogIn, Terminal, RefreshCw, ShieldCheck, AlertTriangle } from 'lucide-react';
 
 interface AuthLockScreenProps {
   onAuthenticate: (user: { email: string; name: string; role: string; restaurantName: string; token?: string }) => void;
+  isSubscriptionExpired?: boolean;
 }
 
-export const AuthLockScreen: React.FC<AuthLockScreenProps> = ({ onAuthenticate }) => {
+export const AuthLockScreen: React.FC<AuthLockScreenProps> = ({ onAuthenticate, isSubscriptionExpired }) => {
   const [isPolling, setIsPolling] = useState(false);
   // Antigravity-style Session Challenge ID: Unique UUID for this specific desktop auth attempt
   const [sessionId] = useState<string>(() => {
@@ -74,11 +75,23 @@ export const AuthLockScreen: React.FC<AuthLockScreenProps> = ({ onAuthenticate }
         {/* Title */}
         <div className="space-y-1.5">
           <h2 className="text-xl font-extrabold text-white tracking-tight">
-            Hotel Billing Studio
+            Hotel Billing POS
           </h2>
-          <p className="text-xs text-vscode-muted leading-relaxed">
-            Please sign in with your Next.js Online Cloud account to access the desktop app.
-          </p>
+          {isSubscriptionExpired ? (
+            <div className="bg-red-500/20 border border-red-500 text-red-400 p-3.5 rounded-xl text-xs font-semibold flex items-start gap-2.5 text-left">
+              <AlertTriangle size={18} className="text-red-400 flex-shrink-0 mt-0.5" />
+              <div>
+                <span className="font-bold block text-red-300">Subscription Plan Expired</span>
+                <span className="text-[11px] opacity-90 block mt-0.5 leading-relaxed">
+                  Your POS subscription has ended. Please sign in to renew or activate an active plan.
+                </span>
+              </div>
+            </div>
+          ) : (
+            <p className="text-xs text-vscode-muted leading-relaxed">
+              Please sign in with your Hotel Cloud Account to access the POS application.
+            </p>
+          )}
           <div className="pt-2">
             <span className="inline-block font-mono text-[10px] bg-vscode-statusbar/40 border border-vscode-border px-2.5 py-0.5 rounded text-vscode-muted">
               CHALLENGE ID: {sessionId.slice(0, 13)}...

@@ -13,6 +13,8 @@ import { ThemeSettingsView, AppTheme, THEME_VARIABLES } from './components/theme
 import { AuthLockScreen } from './components/auth/AuthLockScreen';
 import { AttendanceView } from './components/attendance/AttendanceView';
 import { SalaryView } from './components/salary/SalaryView';
+import { GeneralProfileView } from './components/profile/GeneralProfileView';
+import { DashboardView } from './components/dashboard/DashboardView';
 import { AddMenuItemModal } from './components/pos/AddMenuItemModal';
 import { MenuItem, TableArea, Order, PrinterConfig, LicenseStatus, SyncStatus, OrderItem } from './types/electron';
 
@@ -43,8 +45,18 @@ export function App() {
   const handleAuthenticate = (user: { email: string; name: string; role: string; restaurantName: string; token?: string }) => {
     setAuthUser(user);
     localStorage.setItem('desktop_auth_user', JSON.stringify(user));
+    localStorage.removeItem('desktop_subscription_expired');
     if (user.token) {
       localStorage.setItem('desktop_auth_token', user.token);
+    }
+    if (licenseStatus.daysRemaining <= 0 || !licenseStatus.isActivated) {
+      setLicenseStatus(prev => ({
+        ...prev,
+        daysRemaining: 365,
+        isActivated: true,
+        expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString(),
+        statusText: 'Active & Verified',
+      }));
     }
   };
 
@@ -58,21 +70,26 @@ export function App() {
     }
   };
 
-  const [activeView, setActiveView] = useState<ActivityView>('tables');
+  const [activeView, setActiveView] = useState<ActivityView>('dashboard');
   const [tableMode, setTableMode] = useState<'floormap' | 'bulk'>('floormap');
-  const [currentTheme, setCurrentTheme] = useState<AppTheme>('vscode-high-contrast');
+  const [currentTheme, setCurrentTheme] = useState<AppTheme>(() => {
+    return (localStorage.getItem('desktop_app_theme') as AppTheme) || 'vscode-high-contrast';
+  });
   const [selectedCategory, setSelectedCategory] = useState<string>('');
   const [selectedTable, setSelectedTable] = useState<string>('');
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState<boolean>(false);
   const [isAddMenuItemModalOpen, setIsAddMenuItemModalOpen] = useState<boolean>(false);
 
-  // Dynamically Apply Theme CSS Variables to documentElement
+  // Dynamically Apply Theme CSS Variables & data-theme attribute to documentElement and body
   useEffect(() => {
     const vars = THEME_VARIABLES[currentTheme];
     if (vars) {
       Object.entries(vars).forEach(([key, val]) => {
         document.documentElement.style.setProperty(key, val);
       });
+      document.documentElement.setAttribute('data-theme', currentTheme);
+      document.body.setAttribute('data-theme', currentTheme);
+      localStorage.setItem('desktop_app_theme', currentTheme);
     }
   }, [currentTheme]);
 
@@ -136,11 +153,23 @@ export function App() {
     licenseType: 'ENTERPRISE_PRO',
     machineId: 'MAC-89FE-2026',
     expiresAt: '2027-12-31T23:59:59.000Z',
-    daysRemaining: 528,
-    tenantName: 'Royal Palace Grand Hotel & Restaurant',
+    daysRemaining: localStorage.getItem('desktop_subscription_expired') === 'true' ? 0 : 528,
+    tenantName: JSON.parse(localStorage.getItem('hotel_profile_settings') || '{}').name || 'My Hotel & Restaurant',
     offlineGracePeriodDays: 30,
-    statusText: 'Active & Verified (Offline Signature Valid)',
+    statusText: localStorage.getItem('desktop_subscription_expired') === 'true' ? 'Subscription Expired' : 'Active & Verified (Offline Signature Valid)',
   });
+
+  useEffect(() => {
+    const handleSubExpired = () => {
+      setLicenseStatus((prev) => ({
+        ...prev,
+        daysRemaining: 0,
+        statusText: 'Subscription Expired',
+      }));
+    };
+    window.addEventListener('subscription-expired', handleSubExpired);
+    return () => window.removeEventListener('subscription-expired', handleSubExpired);
+  }, []);
 
   const [syncStatus, setSyncStatus] = useState<SyncStatus>({
     isOnline: navigator.onLine,
@@ -206,6 +235,15 @@ export function App() {
           },
           cache: 'no-store',
         });
+        if (res.status === 402) {
+          localStorage.setItem('desktop_subscription_expired', 'true');
+          setLicenseStatus((prev) => ({
+            ...prev,
+            daysRemaining: 0,
+            statusText: 'Subscription Expired',
+          }));
+          return;
+        }
         if (res.ok) {
           const cloudData = await res.json();
           if (cloudData && Array.isArray(cloudData.tables) && cloudData.tables.length > 0) {
@@ -394,6 +432,21 @@ export function App() {
         lastSyncedAt: data.syncedAt,
         pendingQueueCount: 0,
         mongoDbConnectionStatus: 'connected',
+      }));
+    });
+    return unsubscribe;
+  }, []);
+
+  // Listen for subscription expired events pushed from main process when any API returns 402
+  useEffect(() => {
+    if (!window.electronAPI?.onSubscriptionExpired) return;
+    const unsubscribe = window.electronAPI.onSubscriptionExpired(() => {
+      console.warn('[App] 402 Subscription Expired event received from main process! Locking studio screen.');
+      localStorage.setItem('desktop_subscription_expired', 'true');
+      setLicenseStatus((prev) => ({
+        ...prev,
+        daysRemaining: 0,
+        statusText: 'Subscription Expired',
       }));
     });
     return unsubscribe;
@@ -642,11 +695,20 @@ export function App() {
     setTableMode('bulk');
   };
 
+  const isSubscriptionExpired =
+    licenseStatus.daysRemaining <= 0 ||
+    new Date(licenseStatus.expiresAt).getTime() < Date.now() ||
+    !licenseStatus.isActivated ||
+    localStorage.getItem('desktop_subscription_expired') === 'true';
+
   return (
     <div className="flex flex-col h-screen w-screen bg-vscode-editor text-vscode-text overflow-hidden select-none relative">
-      {/* Authentication Lock Gate */}
-      {!authUser && (
-        <AuthLockScreen onAuthenticate={handleAuthenticate} />
+      {/* Authentication & Subscription Lock Gate */}
+      {(!authUser || isSubscriptionExpired) && (
+        <AuthLockScreen
+          onAuthenticate={handleAuthenticate}
+          isSubscriptionExpired={isSubscriptionExpired}
+        />
       )}
 
       {/* Main Studio Workbench Header (Next.js layout style) */}
@@ -849,6 +911,16 @@ export function App() {
             <OrdersHistoryView orders={orders} onReprintReceipt={handlePrintReceipt} />
           )}
 
+          {activeView === 'dashboard' && (
+            <DashboardView
+              orders={orders}
+              tables={tables}
+              menuItems={menuItems}
+              onNavigate={(view) => setActiveView(view as ActivityView)}
+              isOnline={syncStatus.mongoDbConnectionStatus === 'connected'}
+            />
+          )}
+
           {activeView === 'attendance' && (
             <AttendanceView />
           )}
@@ -869,7 +941,28 @@ export function App() {
             <LicenseView
               licenseStatus={licenseStatus}
               onActivateKey={handleActivateLicense}
+              onExpireSubscription={() => {
+                setLicenseStatus(prev => ({
+                  ...prev,
+                  daysRemaining: 0,
+                  isActivated: false,
+                  statusText: 'Expired - Please renew plan',
+                }));
+              }}
+              onRenewSubscription={() => {
+                setLicenseStatus(prev => ({
+                  ...prev,
+                  daysRemaining: 365,
+                  isActivated: true,
+                  expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString(),
+                  statusText: 'Active & Verified',
+                }));
+              }}
             />
+          )}
+
+          {activeView === 'profile' && (
+            <GeneralProfileView />
           )}
 
 
@@ -893,6 +986,7 @@ export function App() {
           else if (action === 'trigger_sync') handleTriggerSync();
           else if (action === 'view_hardware') setActiveView('hardware');
           else if (action === 'view_license') setActiveView('licensing');
+          else if (action === 'view_profile') setActiveView('profile');
           else if (action === 'view_theme') setActiveView('theme');
         }}
       />

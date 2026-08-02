@@ -5,7 +5,94 @@
 @layer base {
   body {
     @apply bg-vscode-editor text-vscode-text font-sans antialiased overflow-hidden select-none;
+    color: var(--vscode-text);
   }
+
+  /* Force all inputs, selects, textareas, and options to use var(--vscode-text) so they are NEVER invisible */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]),
+  select,
+  textarea,
+  option {
+    color: var(--vscode-text) !important;
+    background-color: var(--vscode-input) !important;
+    border-color: var(--vscode-border);
+  }
+
+  /* Make sure placeholder text uses var(--vscode-muted) and is always visible */
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--vscode-muted) !important;
+    opacity: 0.8 !important;
+  }
+}
+
+/* ========================================================
+   WHITE MODE (LIGHT-MODERN) COMPREHENSIVE TEXT VISIBILITY
+   ======================================================== */
+[data-theme="light-modern"] {
+  color: var(--vscode-text) !important;
+}
+
+/* 1. Ensure all form controls have high-contrast dark text and clean border in light mode */
+[data-theme="light-modern"] input:not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]),
+[data-theme="light-modern"] select,
+[data-theme="light-modern"] textarea,
+[data-theme="light-modern"] option {
+  color: #1f2328 !important;
+  background-color: #ffffff !important;
+  border-color: #d0d7de !important;
+}
+
+[data-theme="light-modern"] input::placeholder,
+[data-theme="light-modern"] textarea::placeholder {
+  color: #656d76 !important;
+  opacity: 0.85 !important;
+}
+
+/* 2. Fix any hardcoded .text-white when in light mode so text is visible anywhere!
+      We override .text-white to #1f2328 UNLESS it is inside a colored button/badge/banner
+      with background like bg-emerald-, bg-blue-, bg-rose-, bg-red-, bg-amber-, bg-indigo-, 
+      bg-purple-, bg-sky-, bg-teal-, from-, bg-slate-900, bg-vscode-accent, etc. */
+[data-theme="light-modern"] .bg-vscode-editor .text-white,
+[data-theme="light-modern"] .bg-vscode-sidebar .text-white,
+[data-theme="light-modern"] .bg-vscode-input .text-white,
+[data-theme="light-modern"] .bg-vscode-panel .text-white,
+[data-theme="light-modern"] .bg-vscode-hover .text-white,
+[data-theme="light-modern"] .bg-vscode-activity .text-white,
+[data-theme="light-modern"] table .text-white,
+[data-theme="light-modern"] label.text-white,
+[data-theme="light-modern"] span.text-white,
+[data-theme="light-modern"] p.text-white,
+[data-theme="light-modern"] h1.text-white,
+[data-theme="light-modern"] h2.text-white,
+[data-theme="light-modern"] h3.text-white,
+[data-theme="light-modern"] h4.text-white,
+[data-theme="light-modern"] h5.text-white,
+[data-theme="light-modern"] h6.text-white,
+[data-theme="light-modern"] .text-white:not([class*="bg-emerald"]):not([class*="bg-blue"]):not([class*="bg-rose"]):not([class*="bg-red"]):not([class*="bg-amber"]):not([class*="bg-indigo"]):not([class*="bg-purple"]):not([class*="bg-sky"]):not([class*="bg-teal"]):not([class*="bg-slate-9"]):not([class*="bg-slate-8"]):not([class*="from-"]):not([class*="bg-vscode-accent"]):not([class*="bg-green"]):not([class*="bg-orange"]):not([class*="bg-violet"]):not([class*="bg-cyan"]),
+[data-theme="light-modern"] div.text-white:not([class*="bg-emerald"]):not([class*="bg-blue"]):not([class*="bg-rose"]):not([class*="bg-red"]):not([class*="bg-amber"]):not([class*="bg-indigo"]):not([class*="bg-purple"]):not([class*="bg-sky"]):not([class*="bg-teal"]):not([class*="bg-slate-9"]):not([class*="bg-slate-8"]):not([class*="from-"]):not([class*="bg-vscode-accent"]):not([class*="bg-green"]):not([class*="bg-orange"]):not([class*="bg-violet"]):not([class*="bg-cyan"]),
+[data-theme="light-modern"] button.text-white:not([class*="bg-emerald"]):not([class*="bg-blue"]):not([class*="bg-rose"]):not([class*="bg-red"]):not([class*="bg-amber"]):not([class*="bg-indigo"]):not([class*="bg-purple"]):not([class*="bg-sky"]):not([class*="bg-teal"]):not([class*="bg-slate-9"]):not([class*="bg-slate-8"]):not([class*="from-"]):not([class*="bg-vscode-accent"]):not([class*="bg-green"]):not([class*="bg-orange"]):not([class*="bg-violet"]):not([class*="bg-cyan"]) {
+  color: #1f2328 !important;
+}
+
+/* 3. Ensure any .text-vscode-text or muted text is dark readable in light mode */
+[data-theme="light-modern"] .text-vscode-text,
+[data-theme="light-modern"] .text-slate-100:not([class*="bg-"]):not([class*="from-"]),
+[data-theme="light-modern"] .text-slate-200:not([class*="bg-"]):not([class*="from-"]),
+[data-theme="light-modern"] .text-slate-300:not([class*="bg-"]):not([class*="from-"]),
+[data-theme="light-modern"] .text-gray-100:not([class*="bg-"]):not([class*="from-"]),
+[data-theme="light-modern"] .text-gray-200:not([class*="bg-"]):not([class*="from-"]),
+[data-theme="light-modern"] .text-gray-300:not([class*="bg-"]):not([class*="from-"]),
+[data-theme="light-modern"] .text-zinc-100:not([class*="bg-"]):not([class*="from-"]),
+[data-theme="light-modern"] .text-zinc-200:not([class*="bg-"]):not([class*="from-"]),
+[data-theme="light-modern"] .text-zinc-300:not([class*="bg-"]):not([class*="from-"]) {
+  color: #1f2328 !important;
+}
+[data-theme="light-modern"] .text-vscode-muted,
+[data-theme="light-modern"] .text-slate-400:not([class*="bg-"]):not([class*="from-"]),
+[data-theme="light-modern"] .text-gray-400:not([class*="bg-"]):not([class*="from-"]),
+[data-theme="light-modern"] .text-zinc-400:not([class*="bg-"]):not([class*="from-"]) {
+  color: #57606a !important;
 }
 
 /* VS Code Custom Theme Scrollbars */

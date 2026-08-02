@@ -102,12 +102,16 @@ export interface ElectronAPI {
   updateOrder: (id: string, order: Partial<Order>) => Promise<Order>;
   settleOrder: (id: string, billingData: { paymentMethod: string; discount: number }) => Promise<any>;
 
-  getAttendance: (date?: string) => Promise<any[]>;
+  getStaff: () => Promise<any[]>;
+  addStaff?: (staff: { name: string; role: string; email?: string; password?: string }) => Promise<any>;
+  getAttendance: (filter?: any) => Promise<any[]>;
   saveAttendance: (records: any[]) => Promise<any[]>;
   getSalaryConfigs: () => Promise<any[]>;
   saveSalaryConfig: (config: any) => Promise<any>;
   getSalaryAdvances: (userId?: string, month?: string) => Promise<any[]>;
   addSalaryAdvance: (advance: any) => Promise<any>;
+  updateSalaryAdvance: (id: string, advance: any) => Promise<any>;
+  deleteSalaryAdvance: (id: string) => Promise<any>;
 
   getPrinterConfig: () => Promise<PrinterConfig>;
   updatePrinterConfig: (config: Partial<PrinterConfig>) => Promise<PrinterConfig>;
@@ -128,6 +132,9 @@ export interface ElectronAPI {
   onSyncDataUpdated: (
     callback: (data: { tables: TableArea[]; menuItems: MenuItem[]; syncedAt: string }) => void
   ) => () => void;
+
+  /** Register listener for subscription expired events from main process */
+  onSubscriptionExpired?: (callback: () => void) => () => void;
 
   openLoginPortal: (url?: string) => Promise<{ success: boolean; user?: any }>;
 }

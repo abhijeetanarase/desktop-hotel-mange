@@ -7,7 +7,8 @@ import {
   KeyRound, 
   CheckCircle2,
   HardDrive,
-  User
+  User,
+  CreditCard
 } from 'lucide-react';
 import { PrinterConfig, LicenseStatus, SyncStatus } from '../../types/electron';
 
@@ -37,7 +38,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
           {syncStatus.isOnline ? (
             <>
               <Wifi size={12} className="text-emerald-300" />
-              <span>CONNECTED (MongoDB Cloud)</span>
+              <span>CONNECTED (Online)</span>
             </>
           ) : (
             <>
@@ -74,7 +75,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
         {/* Cloud Direct Storage Engine */}
         <div className="flex items-center gap-1 text-sky-200">
           <HardDrive size={12} />
-          <span>Cloud DB</span>
+          <span>Cloud Storage</span>
         </div>
 
         {/* License Verification Status */}
@@ -82,8 +83,8 @@ export const StatusBar: React.FC<StatusBarProps> = ({
           onClick={onOpenLicenseView}
           className="flex items-center gap-1.5 hover:bg-[#005fb8] px-1.5 py-0.5 rounded transition-colors"
         >
-          <KeyRound size={12} className="text-amber-300" />
-          <span>{licenseStatus.licenseType}</span>
+          <CreditCard size={12} className="text-amber-300" />
+          <span>Plan: {licenseStatus.licenseType.replace('_', ' ')}</span>
         </button>
       </div>
     </div>

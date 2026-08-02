@@ -55,14 +55,18 @@ export const electronAPI = {
   saveSalaryConfigFromCloud: (config: any) => invokeWithLogging('db:saveSalaryConfigFromCloud', config),
   addSalaryAdvanceFromCloud: (advance: any) => invokeWithLogging('db:addSalaryAdvanceFromCloud', advance),
 
-  // ── Attendance & Salary ───────────────────────────────────────────────────
-  getAttendance: (date?: string) => invokeWithLogging('db:getAttendance', date),
+  // ── Staff, Attendance & Salary ───────────────────────────────────────────
+  getStaff: () => invokeWithLogging('db:getStaff'),
+  addStaff: (staff: any) => invokeWithLogging('db:addStaff', staff),
+  getAttendance: (filter?: any) => invokeWithLogging('db:getAttendance', filter),
   saveAttendance: (records: any[]) => invokeWithLogging('db:saveAttendance', records),
   getSalaryConfigs: () => invokeWithLogging('db:getSalaryConfigs'),
   saveSalaryConfig: (config: any) => invokeWithLogging('db:saveSalaryConfig', config),
   getSalaryAdvances: (userId?: string, month?: string) =>
     invokeWithLogging('db:getSalaryAdvances', userId, month),
   addSalaryAdvance: (advance: any) => invokeWithLogging('db:addSalaryAdvance', advance),
+  updateSalaryAdvance: (id: string, advance: any) => invokeWithLogging('db:updateSalaryAdvance', id, advance),
+  deleteSalaryAdvance: (id: string) => invokeWithLogging('db:deleteSalaryAdvance', id),
 
   // ── Printer ───────────────────────────────────────────────────────────────
   getPrinterConfig: () => invokeWithLogging('printer:getConfig'),
@@ -94,6 +98,12 @@ export const electronAPI = {
     const handler = (_event: Electron.IpcRendererEvent, data: any) => callback(data);
     ipcRenderer.on('sync:data-updated', handler);
     return () => ipcRenderer.removeListener('sync:data-updated', handler);
+  },
+
+  onSubscriptionExpired: (callback: () => void): (() => void) => {
+    const handler = () => callback();
+    ipcRenderer.on('auth:subscription-expired', handler);
+    return () => ipcRenderer.removeListener('auth:subscription-expired', handler);
   },
 
   // ── External Auth ─────────────────────────────────────────────────────────

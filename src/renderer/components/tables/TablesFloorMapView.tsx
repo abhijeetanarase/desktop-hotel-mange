@@ -113,7 +113,7 @@ export const TablesFloorMapView: React.FC<TablesFloorMapViewProps> = ({
 
   if (viewMode === 'bulk') {
     return (
-      <div className="flex-1 flex flex-col overflow-hidden">
+      <div className="flex-1 flex flex-col overflow-hidden min-h-0">
         <div className="bg-[#252526] border-b border-vscode-border px-6 py-2 flex items-center justify-between">
           <span className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-2">
             <Sparkles size={14} className="text-vscode-statusbar" /> TABLE MANAGEMENT SETTINGS
@@ -329,10 +329,10 @@ export const TablesFloorMapView: React.FC<TablesFloorMapViewProps> = ({
                       e.stopPropagation();
                       startEditing(table);
                     }}
-                    className="text-vscode-muted hover:text-white p-0.5 rounded hover:bg-vscode-hover transition-colors flex items-center gap-0.5 text-[10px] font-semibold"
+                    className="w-6 h-6 flex items-center justify-center text-vscode-muted hover:text-white rounded hover:bg-vscode-hover transition-colors"
                     title={`Edit Table ${table.name}`}
                   >
-                    <Edit3 size={11} /> Edit
+                    <Edit3 size={13} />
                   </button>
                 )}
               </div>

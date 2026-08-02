@@ -35,7 +35,7 @@ export const SyncStatusView: React.FC<SyncStatusViewProps> = ({
         <div>
           <h2 className="text-base font-bold text-vscode-text flex items-center gap-2">
             <RefreshCw size={18} className="text-sky-600" />
-            MongoDB Atlas Outbox Sync Queue Manager
+            Data Sync & Offline Manager
           </h2>
         </div>
         <button
@@ -44,7 +44,7 @@ export const SyncStatusView: React.FC<SyncStatusViewProps> = ({
           className="bg-vscode-accent hover:bg-vscode-statusbar disabled:opacity-50 text-white text-xs px-4 py-2 rounded font-bold flex items-center gap-2 shadow-md transition-colors"
         >
           <RefreshCw size={14} className={isSyncing ? 'animate-spin' : ''} />
-          <span>{isSyncing ? 'Syncing...' : 'Force Sync Outbox to MongoDB'}</span>
+          <span>{isSyncing ? 'Syncing...' : 'Sync Offline Data Now'}</span>
         </button>
       </div>
 
@@ -72,7 +72,7 @@ export const SyncStatusView: React.FC<SyncStatusViewProps> = ({
               Network State: {syncStatus.isOnline ? 'ONLINE CONNECTED' : 'OFFLINE MODE'}
             </h3>
             <p className="text-xs text-vscode-muted mt-0.5">
-              Target Cloud Database: <span className="font-mono text-vscode-text">{syncStatus.serverUrl}</span>
+              Cloud Server URL: <span className="font-mono text-vscode-text">{syncStatus.serverUrl}</span>
             </p>
           </div>
         </div>
@@ -97,7 +97,7 @@ export const SyncStatusView: React.FC<SyncStatusViewProps> = ({
             <Database size={16} className="text-amber-600" />
           </div>
           <span className="text-2xl font-bold text-amber-600 block">{syncStatus.pendingQueueCount}</span>
-          <span className="text-[10px] text-vscode-muted">Local SQLite mutations waiting to sync</span>
+          <span className="text-[10px] text-vscode-muted">Offline changes waiting to upload</span>
         </div>
 
         <div className="bg-vscode-sidebar p-4 rounded-lg border border-vscode-border shadow-sm">
@@ -108,18 +108,18 @@ export const SyncStatusView: React.FC<SyncStatusViewProps> = ({
           <span className="text-xs font-bold text-vscode-text block mt-2">
             {new Date(syncStatus.lastSyncedAt).toLocaleTimeString()}
           </span>
-          <span className="text-[10px] text-vscode-muted">Bi-directional watermark timestamp</span>
+          <span className="text-[10px] text-vscode-muted">Last synchronized timestamp</span>
         </div>
 
         <div className="bg-vscode-sidebar p-4 rounded-lg border border-vscode-border shadow-sm">
           <div className="flex items-center justify-between text-vscode-muted mb-2">
-            <span>MongoDB Connection</span>
+            <span>Cloud Server Status</span>
             <Wifi size={16} className="text-sky-400" />
           </div>
           <span className="text-xs font-bold text-sky-300 block uppercase mt-2">
             {syncStatus.mongoDbConnectionStatus}
           </span>
-          <span className="text-[10px] text-vscode-muted">Cluster response latency: 24ms</span>
+          <span className="text-[10px] text-vscode-muted">Server response time: 24ms</span>
         </div>
       </div>
     </div>

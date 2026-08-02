@@ -100,13 +100,17 @@ function registerIpcHandlers() {
   handleWithLogging('db:saveSalaryConfigFromCloud', (config) => config);
   handleWithLogging('db:addSalaryAdvanceFromCloud', (advance) => advance);
 
-  // ── Attendance & Salary ────────────────────────────────────────────────────
+  // ── Staff, Attendance & Salary ─────────────────────────────────────────────
+  handleWithLogging('db:getStaff', () => apiClient.getStaff());
+  handleWithLogging('db:addStaff', (staff) => apiClient.addStaff(staff));
   handleWithLogging('db:getAttendance', (date) => apiClient.getAttendance(date));
   handleWithLogging('db:saveAttendance', (records) => apiClient.saveAttendance(records));
   handleWithLogging('db:getSalaryConfigs', () => apiClient.getSalaryConfigs());
   handleWithLogging('db:saveSalaryConfig', (config) => apiClient.saveSalaryConfig(config));
   handleWithLogging('db:getSalaryAdvances', (userId, month) => apiClient.getSalaryAdvances(userId, month));
   handleWithLogging('db:addSalaryAdvance', (advance) => apiClient.addSalaryAdvance(advance));
+  handleWithLogging('db:updateSalaryAdvance', (id, advance) => apiClient.updateSalaryAdvance(id, advance));
+  handleWithLogging('db:deleteSalaryAdvance', (id) => apiClient.deleteSalaryAdvance(id));
 
   // ── Hardware Printer ───────────────────────────────────────────────────────
   handleWithLogging('printer:getConfig', () => printerService.getConfig());

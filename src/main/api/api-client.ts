@@ -64,6 +64,12 @@ export class ApiClient {
       if (!res.ok) {
         const errorText = await res.text().catch(() => '');
         console.error(`[ApiClient] ${method} ${url} failed (${res.status}): ${errorText}`);
+        if (res.status === 402) {
+          console.warn(`[ApiClient] 402 Subscription Expired on ${method} ${url}. Sending auth:subscription-expired event.`);
+          if (this.mainWindow && !this.mainWindow.isDestroyed()) {
+            this.mainWindow.webContents.send('auth:subscription-expired');
+          }
+        }
         return null;
       }
 
@@ -251,8 +257,13 @@ export class ApiClient {
       discount: Number(o.discount) || 0,
       total: Number(o.total) || 0,
       paymentMethod: o.payment_method || 'cash',
-      status: (o.status === 'open' || o.status === 'held' || o.status === 'in-progress' || o.status === 'ready' || o.status === 'billed') ? 'pending' : o.status,
-      createdAt: o.created_at || new Date().toISOString(),
+      status: (() => {
+        const s = o.status || '';
+        if (s === 'completed' || s === 'billed' || s === 'paid') return 'completed';
+        if (s === 'cancelled') return 'cancelled';
+        return 'pending'; // open, in-progress, ready, held
+      })(),
+      createdAt: o.created_at || o.billed_at || o.paid_at || o.updatedAt || o.updated_at || new Date().toISOString(),
       synced: true,
     }));
   }
@@ -355,36 +366,78 @@ export class ApiClient {
   private reverseStaffIdMap: Record<string, string> = {};
 
   private async resolveUserId(id: string): Promise<string> {
-    if (!id) return id;
-    if (/^[0-9a-fA-F]{24}$/.test(id)) return id;
-    if (this.staffIdMap[id]) return this.staffIdMap[id];
-
-    try {
-      const staffList = await this.request('GET', '/staff');
-      if (Array.isArray(staffList) && staffList.length > 0) {
-        const mockIds = ['u1', 'u2', 'u3', 'u4'];
-        mockIds.forEach((mId, index) => {
-          const targetUser = staffList[index % staffList.length];
-          if (targetUser && (targetUser._id || targetUser.id)) {
-            const realId = targetUser._id || targetUser.id;
-            this.staffIdMap[mId] = realId;
-            this.reverseStaffIdMap[realId] = mId;
-          }
-        });
-        if (this.staffIdMap[id]) return this.staffIdMap[id];
-        return staffList[0]._id || staffList[0].id || id;
-      }
-    } catch (err) {
-      console.warn('[ApiClient] Failed to resolve staff ID:', err);
-    }
     return id;
   }
 
-  public async getAttendance(date?: string): Promise<any[]> {
-    const endpoint = date ? `/attendance?date=${encodeURIComponent(date)}` : '/attendance';
+  public async getStaff(): Promise<any[]> {
+    try {
+      const staffList = await this.request('GET', '/staff');
+      if (Array.isArray(staffList) && staffList.length > 0) {
+        return staffList.map((u: any) => {
+          const rawId = u._id || u.id;
+          return {
+            id: String(rawId),
+            realId: String(rawId),
+            name: u.name || 'Unnamed Staff',
+            role: u.role || 'staff',
+            email: u.email || '',
+            isActive: u.isActive !== false,
+          };
+        });
+      }
+    } catch (err) {
+      console.warn('[ApiClient] getStaff error:', err);
+    }
+    return [];
+  }
+
+  public async addStaff(staff: { name: string; role: string; email?: string; password?: string }): Promise<any> {
+    try {
+      const res = await this.request('POST', '/staff', {
+        name: staff.name,
+        role: staff.role,
+        email: staff.email || `${staff.name.toLowerCase().replace(/\s+/g, '.')}.${Date.now()}@hotelmange.com`,
+        password: staff.password || 'Staff@1234',
+        isActive: true,
+      });
+      return res;
+    } catch (err) {
+      console.warn('[ApiClient] addStaff error:', err);
+      return null;
+    }
+  }
+
+  public async getAttendance(
+    filter?:
+      | string
+      | {
+          date?: string;
+          month?: string;
+          year?: string;
+          startDate?: string;
+          endDate?: string;
+          userId?: string;
+        }
+  ): Promise<any[]> {
+    const params = new URLSearchParams();
+    if (typeof filter === 'string') {
+      if (filter) params.append('date', filter);
+    } else if (filter) {
+      if (filter.date) params.append('date', filter.date);
+      if (filter.month) params.append('month', filter.month);
+      if (filter.year) params.append('year', filter.year);
+      if (filter.startDate) params.append('startDate', filter.startDate);
+      if (filter.endDate) params.append('endDate', filter.endDate);
+      if (filter.userId) {
+        const realUser = await this.resolveUserId(filter.userId);
+        params.append('userId', realUser);
+      }
+    }
+    const queryString = params.toString();
+    const endpoint = queryString ? `/attendance?${queryString}` : '/attendance';
     const res = await this.request('GET', endpoint);
-    if (!Array.isArray(res)) return [];
-    return res.map((r: any) => {
+    const list = Array.isArray(res) ? res : (res && Array.isArray(res.data) ? res.data : []);
+    return list.map((r: any) => {
       const rawId = typeof r.user === 'object' && r.user !== null ? (r.user._id || r.user.id) : r.user || r.userId;
       const uId = this.reverseStaffIdMap[String(rawId)] || String(rawId);
       const uName = typeof r.user === 'object' && r.user !== null ? r.user.name : r.userName || '';
@@ -420,7 +473,8 @@ export class ApiClient {
       });
     }
     const res = await this.request('POST', '/attendance', payload);
-    return Array.isArray(res) ? res : records;
+    const resultList = Array.isArray(res) ? res : (res && Array.isArray(res.data) ? res.data : records);
+    return resultList;
   }
 
   public async getSalaryConfigs(): Promise<any[]> {
@@ -490,6 +544,22 @@ export class ApiClient {
     };
     const res = await this.request('POST', '/salary/advances', payload);
     return res || advance;
+  }
+
+  public async updateSalaryAdvance(id: string, advance: any): Promise<any> {
+    const payload: any = {};
+    if (advance.amount !== undefined) payload.amount = Number(advance.amount) || 0;
+    if (advance.notes !== undefined || advance.reason !== undefined) {
+      payload.reason = advance.notes || advance.reason || 'Salary Advance';
+    }
+    if (advance.month !== undefined) payload.month = advance.month;
+    const res = await this.request('PUT', `/salary/advances/${id}`, payload);
+    return res || advance;
+  }
+
+  public async deleteSalaryAdvance(id: string): Promise<any> {
+    const res = await this.request('DELETE', `/salary/advances/${id}`);
+    return res || { success: true };
   }
 
   // ── Status & Compatibility Methods ──────────────────────────────────────
